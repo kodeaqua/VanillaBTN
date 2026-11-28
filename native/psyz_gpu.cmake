@@ -1,12 +1,36 @@
-# Compile PsyZ with the patched Windows pixel shader without editing the checkout.
+# Compile PsyZ with the Windows renderer fixes without editing the checkout.
 set(psyz_platform "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/platform")
 set(psyz_gpu_source "${psyz_platform}/sdl3_gpu.c")
 set(psyz_gpu_common "${psyz_platform}/sdl3_common.h")
+set(psyz_gpu_draw "${psyz_platform}/sdl3_draw.h")
 set(psyz_upstream_shader "${psyz_platform}/shaders/psx_frag_dxil.h")
 set(psyz_patched_shader "${CMAKE_CURRENT_LIST_DIR}/shaders/psx_frag.dxil")
 set(psyz_gpu_build "${CMAKE_CURRENT_BINARY_DIR}/psyz-win-gpu")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${psyz_gpu_source}" "${psyz_gpu_common}" "${psyz_upstream_shader}" "${psyz_patched_shader}")
+    "${psyz_gpu_source}" "${psyz_gpu_common}" "${psyz_gpu_draw}"
+    "${psyz_upstream_shader}" "${psyz_patched_shader}")
+
+function(patch_psyz_renderer source expected replacement description)
+    string(FIND "${${source}}" "${expected}" first_match)
+    string(FIND "${${source}}" "${expected}" last_match REVERSE)
+    if(first_match LESS 0 OR NOT first_match EQUAL last_match)
+        message(FATAL_ERROR "Expected one PsyZ patch location for ${description}.")
+    endif()
+    string(REPLACE "${expected}" "${replacement}" patched "${${source}}")
+    set(${source} "${patched}" PARENT_SCOPE)
+endfunction()
+
+function(patch_psyz_renderer_section source begin end replacement description)
+    string(FIND "${${source}}" "${begin}" first)
+    string(FIND "${${source}}" "${end}" last)
+    if(first LESS 0 OR last LESS_EQUAL first)
+        message(FATAL_ERROR "Could not locate PsyZ section for ${description}.")
+    endif()
+    math(EXPR length "${last} - ${first}")
+    string(SUBSTRING "${${source}}" ${first} ${length} section)
+    patch_psyz_renderer(${source} "${section}" "${replacement}" "${description}")
+    set(${source} "${${source}}" PARENT_SCOPE)
+endfunction()
 
 file(READ "${psyz_upstream_shader}" upstream_shader)
 string(REPLACE "\r\n" "\n" upstream_shader "${upstream_shader}")
@@ -35,30 +59,21 @@ set(wrapped_overlap [=[    if (OverlapsDirtyCanvas(page, pending) ||
     pal.x -= VRAM_W;
     return (page.x + page.w > 0 && OverlapsDirtyCanvas(page, pending)) ||
            (bpp < 2 && pal.x + pal.w > 0 && OverlapsDirtyCanvas(pal, pending));]=])
-string(REPLACE "${texture_overlap}" "${wrapped_overlap}" patched_gpu_common "${gpu_common}")
-if(gpu_common STREQUAL patched_gpu_common)
-    message(FATAL_ERROR "Could not patch PsyZ wrapped texture dependencies.")
-endif()
+patch_psyz_renderer(gpu_common "${texture_overlap}" "${wrapped_overlap}"
+    "wrapped texture dependencies")
 
 # Raw textured polygons copy RGB555 texels without shading or dithering.
-string(REPLACE "(isGouraud || (isTextured && isShadeTex))"
-    "(isTextured ? isShadeTex : isGouraud)" gpu_common_with_raw "${patched_gpu_common}")
-if(patched_gpu_common STREQUAL gpu_common_with_raw)
-    message(FATAL_ERROR "Could not patch PsyZ raw texture dithering.")
-endif()
+patch_psyz_renderer(gpu_common "(isGouraud || (isTextured && isShadeTex))"
+    "(isTextured ? isShadeTex : isGouraud)" "raw texture dithering")
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_sdl3_common.h"
-    CONTENT "#line 1 \"psyz/src/platform/sdl3_common.h\"\n${gpu_common_with_raw}" @ONLY)
+    CONTENT "#line 1 \"psyz/src/platform/sdl3_common.h\"\n${gpu_common}" @ONLY)
 
 file(READ "${psyz_gpu_source}" gpu_source)
-string(REPLACE "#include \"shaders/psx_frag_dxil.h\"" "#include \"vanillabtn_psx_frag_dxil.h\""
-    patched_gpu_source "${gpu_source}")
-string(REPLACE "#include \"sdl3_common.h\"" "#include \"vanillabtn_sdl3_common.h\""
-    gpu_source_with_common "${patched_gpu_source}")
-get_target_property(psyz_sources psyz SOURCES)
-if(gpu_source STREQUAL patched_gpu_source OR patched_gpu_source STREQUAL gpu_source_with_common OR
-   NOT "src/platform/sdl3_gpu.c" IN_LIST psyz_sources)
-    message(FATAL_ERROR "Could not substitute the PsyZ Windows renderer patches.")
-endif()
+string(REPLACE "\r\n" "\n" gpu_source "${gpu_source}")
+patch_psyz_renderer(gpu_source "#include \"shaders/psx_frag_dxil.h\""
+    "#include \"vanillabtn_psx_frag_dxil.h\"" "the pixel shader include")
+patch_psyz_renderer(gpu_source "#include \"sdl3_common.h\""
+    "#include \"vanillabtn_sdl3_common.h\"" "the common header include")
 
 # Extend axis-aligned draws past the larger coordinate to cover both endpoints.
 set(line_vertex [=[                Vertex* q = vertex_cur;
@@ -73,12 +88,8 @@ set(line_vertex_with_endpoints [=[                if (dy == 0 && ex < 0) {
 
                 Vertex* q = vertex_cur;
                 unsigned short base = n_vertices;]=])
-string(REPLACE "\r\n" "\n" gpu_source_with_common "${gpu_source_with_common}")
-string(REPLACE "${line_vertex}" "${line_vertex_with_endpoints}"
-    gpu_source_with_lines "${gpu_source_with_common}")
-if(gpu_source_with_common STREQUAL gpu_source_with_lines)
-    message(FATAL_ERROR "Could not patch PsyZ axis-aligned line endpoints.")
-endif()
+patch_psyz_renderer(gpu_source "${line_vertex}" "${line_vertex_with_endpoints}"
+    "axis-aligned line endpoints")
 
 # Reject lines beyond the PS1 span before expanding them into geometry.
 set(line_axis [=[                if ((dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy)) {]=])
@@ -89,11 +100,7 @@ set(bounded_line_axis [=[                enum { MAX_LINE_WIDTH = 1023, MAX_LINE_
                     continue;
                 }
                 if (width >= height) {]=])
-string(REPLACE "${line_axis}" "${bounded_line_axis}"
-    gpu_source_with_line_limits "${gpu_source_with_lines}")
-if(gpu_source_with_lines STREQUAL gpu_source_with_line_limits)
-    message(FATAL_ERROR "Could not patch PsyZ line size limits.")
-endif()
+patch_psyz_renderer(gpu_source "${line_axis}" "${bounded_line_axis}" "line size limits")
 
 # A one-pixel line uses the first endpoint's color.
 set(line_end_color [=[                q[1].r = cr[s + 1];
@@ -105,12 +112,9 @@ set(line_end_color [=[                q[1].r = cr[s + 1];
                 q[2].b = cb[s + 1];
                 q[2].a = ca[s + 1];]=])
 string(REPLACE "[s + 1]" "[end_color]" point_line_color "${line_end_color}")
-string(REPLACE "${line_end_color}"
+patch_psyz_renderer(gpu_source "${line_end_color}"
     "                const int end_color = (dx != 0 || dy != 0) ? s + 1 : s;\n${point_line_color}"
-    gpu_source_with_point_lines "${gpu_source_with_line_limits}")
-if(gpu_source_with_line_limits STREQUAL gpu_source_with_point_lines)
-    message(FATAL_ERROR "Could not patch PsyZ one-pixel line colors.")
-endif()
+    "one-pixel line colors")
 
 # Polygon TPage updates the page, blend mode and depth without changing dither.
 set(polygon_tpage [=[                tpage = cur_tpage | TPAGE_NOTEXTURE;
@@ -123,24 +127,99 @@ set(polygon_tpage_latch [=[                tpage = cur_tpage | TPAGE_NOTEXTURE;
                 cur_tpage = tpage;
             }
             tpage |= TPAGE_POLYGON;]=])
-string(REPLACE "${polygon_tpage}" "${polygon_tpage_latch}"
-    gpu_source_with_tpage "${gpu_source_with_point_lines}")
-if(gpu_source_with_point_lines STREQUAL gpu_source_with_tpage)
-    message(FATAL_ERROR "Could not patch PsyZ polygon texture page state.")
-endif()
+patch_psyz_renderer(gpu_source "${polygon_tpage}" "${polygon_tpage_latch}"
+    "polygon texture page state")
 
 # A VRAM fill must execute after the primitives already queued before it.
 set(clear_image [=[    r = To15BitChannel(r);
     g = To15BitChannel(g);
     b = To15BitChannel(b);]=])
-string(REPLACE "${clear_image}" "    Draw_FlushBuffer();\n${clear_image}"
-    gpu_source_with_ordered_fill "${gpu_source_with_tpage}")
-if(gpu_source_with_tpage STREQUAL gpu_source_with_ordered_fill)
-    message(FATAL_ERROR "Could not patch PsyZ VRAM fill order.")
-endif()
+patch_psyz_renderer(gpu_source "${clear_image}" "    Draw_FlushBuffer();\n${clear_image}"
+    "VRAM fill order")
+
+# The fragment shader writes the final RGB555 color with fixed-function blending disabled.
+file(READ "${psyz_gpu_draw}" gpu_draw)
+string(REPLACE "\r\n" "\n" gpu_draw "${gpu_draw}")
+patch_psyz_renderer_section(gpu_draw "static inline bool is_subtract_abr(" "void Draw_SetTexpageMode("
+    "" "obsolete subtract grouping")
+file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_sdl3_draw.h"
+    CONTENT "#line 1 \"psyz/src/platform/sdl3_draw.h\"\n${gpu_draw}" @ONLY)
+patch_psyz_renderer(gpu_source "#include \"sdl3_draw.h\""
+    "#include \"vanillabtn_sdl3_draw.h\"" "the draw header include")
+patch_psyz_renderer(gpu_source "static SDL_GPUGraphicsPipeline* pipe_tri[BLEND_COUNT];"
+    [=[static SDL_GPUGraphicsPipeline* pipe_tri;
+static SDL_GPUTexture* blend_background;
+static PsyzSize blend_background_size;]=] "blend resources")
+patch_psyz_renderer(gpu_source "SDL_GPUShader* vs, SDL_GPUShader* fs, BlendMode mode) {"
+    "SDL_GPUShader* vs, SDL_GPUShader* fs) {" "the triangle pipeline signature")
+patch_psyz_renderer_section(gpu_source "    // the shader outputs alpha 0 on B-F texels"
+    "    const SDL_GPUColorTargetDescription target = {" "" "fixed-function blend states")
+patch_psyz_renderer(gpu_source "        .blend_state = blend[mode],\n" "" "the triangle blend state")
+patch_psyz_renderer(gpu_source "psx_frag, psx_frag_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);"
+    "psx_frag, psx_frag_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 0);" "the background sampler")
+patch_psyz_renderer_section(gpu_source "        for (int i = 0; i < BLEND_COUNT; i++) {"
+    "        pipe_clear = CreateClearPipeline" "        pipe_tri = CreatePsxPipeline(psx_vs, psx_fs);\n"
+    "the triangle pipeline allocation")
+patch_psyz_renderer(gpu_source [=[    for (int i = 0; i < BLEND_COUNT; i++) {
+        shaders_ok = shaders_ok && pipe_tri[i];
+    }
+    return shaders_ok && pipe_clear;]=] "    return shaders_ok && pipe_tri && pipe_clear;"
+    "the triangle pipeline initialization check")
+patch_psyz_renderer(gpu_source [=[        for (int i = 0; i < BLEND_COUNT; i++) {
+            if (pipe_tri[i]) {
+                SDL_ReleaseGPUGraphicsPipeline(device, pipe_tri[i]);
+                pipe_tri[i] = NULL;
+            }
+        }]=] [=[        if (pipe_tri) {
+            SDL_ReleaseGPUGraphicsPipeline(device, pipe_tri);
+            pipe_tri = NULL;
+        }
+        if (blend_background) {
+            SDL_ReleaseGPUTexture(device, blend_background);
+            blend_background = NULL;
+        }]=] "triangle and background resource cleanup")
+
+set(triangle_runs [=[    const float grid_scale_x = GetDrawGridXScale();
+    const float render_scale = (float)internal_res;
+    const PsyzSize target_size =
+        fb_index >= 0 ? canvas_size : (PsyzSize){VRAM_W, VRAM_H};
+    const PsyzSize scaled_size = {target_size.w * (int)internal_res,
+                                  target_size.h * (int)internal_res};
+    const SDL_Rect target_rect = {0, 0, scaled_size.w, scaled_size.h};
+    const SDL_GPUViewport viewport = {
+        .x = (float)offset.x * render_scale * (1.0f - grid_scale_x),
+        .w = (float)scaled_size.w * grid_scale_x,
+        .h = (float)scaled_size.h,
+        .max_depth = 1.0f,
+    };
+    SDL_Rect clip = ScaleRect(fb_index >= 0 ? canvas_rect : scissor_rect, (int)internal_res);
+    const float offset_ubo[6] = {
+        (float)offset.x, (float)offset.y,
+        0.5f / (render_scale * grid_scale_x), 0.5f / render_scale,
+        (float)target_size.w, (float)target_size.h,
+    };
+    if (!SDL_GetRectIntersection(&clip, &target_rect, &clip) ||
+        !RenderTriangleRuns(cmd, &target, &viewport, &clip, offset_ubo, scaled_size)) {
+        Draw_ResetBuffer();
+        return;
+    }
+]=])
+patch_psyz_renderer(gpu_source "void Draw_FlushBuffer(void) {"
+    "#include \"psyz_gpu_blend.h\"\n\nvoid Draw_FlushBuffer(void) {" "the triangle run renderer")
+patch_psyz_renderer_section(gpu_source
+    "    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, NULL);\n    const float grid_scale_x"
+    "    if (fb_index >= 0) {\n        InvalidateCanvas(&layout, fb_index, scissor_rect);"
+    "${triangle_runs}" "ordered triangle runs")
+
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/sdl3_gpu.c"
-    CONTENT "#line 1 \"psyz/src/platform/sdl3_gpu.c\"\n${gpu_source_with_ordered_fill}" @ONLY)
+    CONTENT "#line 1 \"psyz/src/platform/sdl3_gpu.c\"\n${gpu_source}" @ONLY)
+
+get_target_property(psyz_sources psyz SOURCES)
+if(NOT "src/platform/sdl3_gpu.c" IN_LIST psyz_sources)
+    message(FATAL_ERROR "Could not replace the PsyZ Windows renderer source.")
+endif()
 list(REMOVE_ITEM psyz_sources "src/platform/sdl3_gpu.c")
 set_property(TARGET psyz PROPERTY SOURCES "${psyz_sources};${psyz_gpu_build}/sdl3_gpu.c")
 set_property(SOURCE "${psyz_gpu_build}/sdl3_gpu.c"
-    TARGET_DIRECTORY psyz APPEND PROPERTY INCLUDE_DIRECTORIES "${psyz_platform}")
+    TARGET_DIRECTORY psyz APPEND PROPERTY INCLUDE_DIRECTORIES
+        "${psyz_platform}" "${CMAKE_CURRENT_LIST_DIR}")
