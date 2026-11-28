@@ -4,6 +4,17 @@ VanillaBTN is a native source port of *Harvest Moon: Back to Nature* (PS1,
 USA, `SLUS_011.15`) based on `hmbtn-decomp`. The repository has a matching PS1 build
 and a Windows x64 game build. **Windows x64 bring-up is complete.**
 
+## Active work
+
+Use the [Windows native correction checklist](NATIVE_FIXES.md) for the next phase.
+Start with the [baseline routes and GPU probes](NATIVE_FIXES.md#2-capture-a-baseline).
+Use the [evidence for each stage](NATIVE_FIXES.md#delivery-order-and-acceptance)
+to prioritize PS1 parity fixes, PGXP-style corrections, and host optimization at 4:3.
+
+- Windows D3D12 fixes cover RGB555 quarter blending and texture reads that wrap
+  at UV or VRAM boundaries. GPU readback also covers dithering and same-frame VRAM/CLUT updates.
+  [Regression and baseline results](NATIVE_FIXES.md#first-regression-probes)
+
 ## Project decisions
 
 | Topic | Decision |
