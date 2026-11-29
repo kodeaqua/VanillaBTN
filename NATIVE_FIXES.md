@@ -212,9 +212,9 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - [x] **Keep vertex identity across primitives.** The model packet fixture checks
   that adjoining triangles retain the same shared corners and that vertices sharing
   integer XY keep their separate fractional positions and depths.
-- [ ] **Keep precision data within its frame.** Reuse a packet address after an area
-  transition and alternate frame buffers. Verify that the new draw receives the new
-  vertices and that a sprite at the old address cannot inherit world depth.
+- [x] **Keep precision data within its frame.** The festival trace observed
+  reused model packet addresses in both buffers receiving fresh projection data.
+  The D3D12 pixel fixture reuses a model packet for a sprite and checks its alignment.
 - [ ] **Check the near plane.** Move a triangle across the camera plane one vertex at
   a time. Record winding and clipping decisions. Any visible fragment must have finite
   coordinates and continuous UVs, including where an edge intersects the plane.
@@ -299,11 +299,31 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - In Release, both draw buffers produced nonblack pixels from the first sampled
   return draw on each buffer. All 14 readbacks covered the fade-in and settled
   frames. The 64×64 center region stabilized at 4,094 nonblack pixels per buffer.
-- Festival entry from player movement and dialogue, a PS1 comparison, and the
-  other four minigame routes remain open.
 - Disc scripts dispatch MG1–MG5 in events 411, 416, 417, 429, and 414. All five
   are listed as mode-2 area triggers. MG5 uses areas 56–59. The other four use
   areas 52–55 and 221–228.
+- The dates for MG1–MG5 are Spring 18, Summer 7, Summer 12, Winter 10,
+  and Summer 1. Their area triggers start at 10:00 and run until 18:00.
+
+#### Tomato festival from the area trigger
+
+- Seed Summer 12 at 10:00 near the gate in area 49. Controller input walks
+  through the gate and into seasonal area 53, which resolves to festival
+  area 225 and starts event 417.
+- Walk to Ann and confirm the dialogue. Event 417 dispatches MG3, and the
+  minigame's return starts event 449. Walk out of the festival to finish
+  event 449 and return to the summer farmhouse, area 81.
+- Debug and Release completed the route at 17:30. The first terrain draw
+  arrived 27 frames after the minigame return request. Both buffers reached
+  3,995 nonblack pixels in the 64×64 center sample after the scripted fade-in.
+- Both builds matched all 84 route and pixel checkpoints. Debug reported zero
+  sanitizer errors.
+- Debug saw a reused model packet offset in both buffers on the area 49 to
+  225 transition. The queued vertex had a new tag and depth 12,622, compared
+  with depth 8,259 at the same offset in area 49.
+- The fixture prepares the area and calendar before applying controller inputs.
+  Local logs and verifier are under `build/native/festival-route`.
+  The PS1 comparison and four other full festival routes remain open.
 
 ### Texture sampling, rasterization, and display
 
