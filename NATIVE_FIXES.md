@@ -89,7 +89,9 @@ sampled in the same frame. [GPU pixel test](native/test_gpu_pixels.c)
   following sprite and blend without an intervening draw-mode command.
 - A VRAM clear executes in packet order with overlapping geometry. A D3D12
   probe checks draws before and after the clear and outside its rectangle.
-- Keep flat polygons and rectangles open until their dither probes run.
+- D3D12 and Beetle PSX agree on all 192 samples for flat polygons, rectangles,
+  raw and modulated sprites, and raw and modulated flat-textured polygons with
+  dithering on and off.
 
 | D3D12 RGB555 probe | Previous readback | Current readback |
 | --- | --- | --- |
@@ -249,11 +251,9 @@ Use small synthetic pixel patterns alongside scene captures.
 - [x] **Dither coordinates.** D3D12 readback matches the 4×4 pattern on the logical
   grid at both tested window sizes, after a drawing-offset change, and at 2×.
   [GPU pixel test](native/test_gpu_pixels.c)
-- [ ] **Dither eligibility and Windows shaders.** Toggle the draw-environment bit for
-  flat, Gouraud, raw-textured, and modulated polygons, lines, and sprites. Compare
-  all 16 positions of the pattern and the quantized levels in the D3D12 output.
-  If shaders change, verify the embedded DXIL was regenerated and used by that build.
-  [PsyZ shader build script](https://github.com/Xeeynamo/psyz/blob/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/psyz/src/platform/shaders/build_shaders.sh)
+- [x] **Dither eligibility and Windows shaders.** D3D12 probes toggle dithering for
+  flat and Gouraud polygons and lines, raw and modulated textures, and rectangles.
+  The game build uses regenerated DXIL. [GPU pixel test](native/test_gpu_pixels.c)
 - [ ] **Color arithmetic.** Exercise black, nearly black, channel maxima, and a ramp
   across quantization boundaries. Compare raw texture and modulated draws to locate
   rounding, saturation, or a second color conversion before changing the shader.
