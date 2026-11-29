@@ -1005,6 +1005,101 @@ static int check_subpixel_model_draw(void) {
     return failures;
 }
 
+static int check_perspective_model_uv(void) {
+    enum {
+        PAGE_X = 448,
+        PAGE_Y = 256,
+        INDEXED_PAGE_X = 512,
+        CLUT_X = 704,
+        ADDITIVE = 1,
+        NEAR_Z = 1024,
+        FAR_Z = NEAR_Z * 2,
+        TEX_W = 16,
+        TEX_H = 8,
+        NEAR_UNITS_PER_PIXEL = 4,
+    };
+    u16 texels[TEXTURE_PAGE_SIZE] = {0};
+    for (int y = 0; y < TEX_H; ++y) {
+        for (int x = 0; x < TEX_W; ++x) {
+            texels[y * TEX_W + x] =
+                PIXEL_MASK_BIT | rgb555(x + 1, y + 1, ((x ^ y) & 1) * COLOR_MAX);
+        }
+    }
+    u_long upload[TEXTURE_PAGE_SIZE * sizeof(u16) / sizeof(u_long)];
+    memcpy(upload, texels, sizeof(texels));
+    RECT texture = {PAGE_X, PAGE_Y, TEX_W, TEX_H};
+    LoadImage(&texture, upload);
+    RECT clut = {CLUT_X, PAGE_Y, TEXTURE_PAGE_SIZE, 1};
+    LoadImage(&clut, upload);
+
+    enum { INDEX_BITS = 8, INDICES_PER_WORD = 2 };
+    u16 indices[TEX_W * TEX_H / INDICES_PER_WORD];
+    for (int i = 0; i < TEX_W * TEX_H; i += INDICES_PER_WORD) {
+        indices[i / INDICES_PER_WORD] = i | ((i + 1) << INDEX_BITS);
+    }
+    memcpy(upload, indices, sizeof(indices));
+    RECT indexed = {INDEXED_PAGE_X, PAGE_Y, TEX_W / INDICES_PER_WORD, TEX_H};
+    LoadImage(&indexed, upload);
+
+    enum { RIGHT = TILE_SIZE * NEAR_UNITS_PER_PIXEL * 2, BOTTOM = TEX_H * NEAR_UNITS_PER_PIXEL };
+    SVECTOR points[] = {
+        {0, 0, NEAR_Z, 0}, {RIGHT, 0, FAR_Z, 0}, {0, BOTTOM, NEAR_Z, 0}, {RIGHT, BOTTOM, FAR_Z, 0}};
+    for (int sample = 0; sample < 3; ++sample) {
+        const int pan = sample != 0;
+        const bool blend_indexed = sample == 2;
+        POLY_FT4 quad = {0};
+        SetPolyFT4(&quad);
+        setShadeTex(&quad, 1);
+        setSemiTrans(&quad, blend_indexed);
+        if (blend_indexed) {
+            setTPage(&quad, INDEXED_8_BIT_TEXTURE, ADDITIVE, INDEXED_PAGE_X, PAGE_Y);
+            setClut(&quad, CLUT_X, PAGE_Y);
+        } else {
+            setTPage(&quad, DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y);
+        }
+        setUV4(&quad, 0, 0, TEX_W, 0, 0, TEX_H, TEX_W, TEX_H);
+        termPrim(&quad);
+
+        set_test_projection();
+        MATRIX view = {.t = {pan * NEAR_UNITS_PER_PIXEL, 0, 0}};
+        SetTransMatrix(&view);
+        Psyz_GteLdv3(&points[0], &points[1], &points[2]);
+        Psyz_GteRtpt();
+        Psyz_GteStsxy3Ft4(&quad);
+        Psyz_GteLdv0(&points[3]);
+        Psyz_GteRtps();
+        u32 last_xy;
+        Psyz_GteStsxy(&last_xy);
+        quad.x3 = (s16)last_xy;
+        quad.y3 = (s16)(last_xy >> 16);
+        vanillabtn_tag_projected_model((OT_TYPE *)&quad);
+
+        RECT dest = {TILE_ORIGIN + pan, TILE_ORIGIN, TILE_SIZE, TILE_SIZE};
+        ClearImage(&dest, 0, 0, 0);
+        select_draw_mode(0, 0);
+        DrawOTag((OT_TYPE *)&quad);
+        u16 pixels[TILE_PIXELS];
+        read_tile(dest.x, dest.y, pixels);
+        /* At twice the depth, the far corners move half as far during the pan. */
+        const int span = TILE_SIZE * 2 - pan;
+        for (int y = 0; y < TILE_SIZE; ++y) {
+            for (int x = 0; x < TILE_SIZE; ++x) {
+                const int u = TEX_W * x / (span - x);
+                const int v = span * y / (span - x);
+                const u16 actual = pixels[y * TILE_SIZE + x];
+                const u16 expected = texels[v * TEX_W + u];
+                if (actual != expected) {
+                    fprintf(stderr,
+                            "model UV pan=%d indexed=%d at (%d,%d): got %04x, expected %04x\n", pan,
+                            blend_indexed, x, y, actual, expected);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 static int check_flat_dither_eligibility(int tpage, unsigned texel) {
     enum { NEUTRAL = 128, MIDDLE_X = TILE_ORIGIN + TILE_SIZE, UV_END = TILE_SIZE - 1 };
     const int o = TILE_ORIGIN;
@@ -1506,6 +1601,7 @@ int main(void) {
     failures += check_copy_visibility();
     failures += check_projection_transport();
     failures += check_subpixel_model_draw();
+    failures += check_perspective_model_uv();
     failures += check_clut_visibility();
     failures += check_textured_polygon_dither();
     failures += check_sprite_uv_wrap();
