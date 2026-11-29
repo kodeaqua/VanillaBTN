@@ -100,9 +100,9 @@ static int check_dither(int x, int y, int enabled) {
     return check_dither_pixels(x, y, DITHER_RED, DITHER_GREEN, DITHER_BLUE, enabled);
 }
 
-static int check_flat_line(int vertical, int reverse) {
+static int check_flat_line(int vertical, int reverse, int dither) {
     enum { FIRST_PIXEL = 1, LAST_PIXEL = TILE_SIZE - 1, RED = 8 };
-    const unsigned line_pixels[TILE_SIZE] = {0, RED, RED - 1, RED};
+    const unsigned line_pixels[TILE_SIZE] = {0, RED, RED - dither, RED};
     const int start = TILE_ORIGIN + (reverse ? LAST_PIXEL : FIRST_PIXEL);
     const int end = TILE_ORIGIN + (reverse ? FIRST_PIXEL : LAST_PIXEL);
     LINE_F2 line = {0};
@@ -114,7 +114,7 @@ static int check_flat_line(int vertical, int reverse) {
 
     select_draw_mode(0, 0);
     draw_tile(TILE_ORIGIN, TILE_ORIGIN, 0, 0, 0, 0);
-    select_draw_mode(0, 1);
+    select_draw_mode(0, dither);
     DrawOTag((OT_TYPE *)&line);
     u16 pixels[TILE_PIXELS];
     read_tile(TILE_ORIGIN, TILE_ORIGIN, pixels);
@@ -245,6 +245,11 @@ static int check_sloped_and_shaded_lines(void) {
          1,
          {0x50424140, LINE_XY(0, 0), 0x484643, LINE_XY(3, 2)},
          {[0] = 0x1ce7, [5] = 0x2107, [6] = 0x2508, [11] = 0x2508}},
+        {"Gouraud dither disabled",
+         4,
+         0,
+         {0x50424140, LINE_XY(0, 0), 0x484643, LINE_XY(3, 2)},
+         {[0] = 0x2108, [5] = 0x2108, [6] = 0x2108, [11] = 0x2508}},
         {"blended polyline join",
          5,
          0,
@@ -861,6 +866,64 @@ static void load_word_block(int x, int y, u16 word) {
     LoadImage(&block, transfer);
 }
 
+static int check_flat_dither_eligibility(int tpage, unsigned texel) {
+    enum { NEUTRAL = 128, MIDDLE_X = TILE_ORIGIN + TILE_SIZE, UV_END = TILE_SIZE - 1 };
+    const int o = TILE_ORIGIN;
+    const unsigned flat_color = rgb555(DITHER_RED >> RGB888_SHIFT, DITHER_GREEN >> RGB888_SHIFT,
+                                       DITHER_BLUE >> RGB888_SHIFT);
+    POLY_F4 flat = {0};
+    SetPolyF4(&flat);
+    setXY4(&flat, o, o, MIDDLE_X, o, o, MIDDLE_X, MIDDLE_X, MIDDLE_X);
+    setRGB0(&flat, DITHER_RED, DITHER_GREEN, DITHER_BLUE);
+    termPrim(&flat);
+
+    TILE rectangle = {0};
+    SetTile(&rectangle);
+    setXY0(&rectangle, MIDDLE_X, o);
+    setWH(&rectangle, TILE_SIZE, TILE_SIZE);
+    setRGB0(&rectangle, DITHER_RED, DITHER_GREEN, DITHER_BLUE);
+    termPrim(&rectangle);
+
+    POLY_FT4 textured = {0};
+    SetPolyFT4(&textured);
+    setXY4(&textured, o, o, MIDDLE_X, o, o, MIDDLE_X, MIDDLE_X, MIDDLE_X);
+    setUV4(&textured, 0, 0, UV_END, 0, 0, UV_END, UV_END, UV_END);
+    setRGB0(&textured, NEUTRAL, NEUTRAL, NEUTRAL);
+    textured.tpage = tpage;
+    termPrim(&textured);
+
+    SPRT sprite = {0};
+    SetSprt(&sprite);
+    setXY0(&sprite, MIDDLE_X, o);
+    setWH(&sprite, TILE_SIZE, TILE_SIZE);
+    setRGB0(&sprite, NEUTRAL, NEUTRAL, NEUTRAL);
+    termPrim(&sprite);
+
+    /* Beetle PSX applies dither only to the modulated polygon in this set. */
+    int failures = 0;
+    for (int dither = 0; dither <= 1; ++dither) {
+        select_draw_mode(tpage, dither);
+        DrawOTag((OT_TYPE *)&flat);
+        DrawOTag((OT_TYPE *)&rectangle);
+        failures += check_texture(o, flat_color, "flat polygon color");
+        failures += check_texture(MIDDLE_X, flat_color, "flat rectangle color");
+        for (int raw = 0; raw <= 1; ++raw) {
+            setShadeTex(&textured, raw);
+            setShadeTex(&sprite, raw);
+            draw_tile(o, o, 0, 0, 0, 0);
+            draw_tile(MIDDLE_X, o, 0, 0, 0, 0);
+            DrawOTag((OT_TYPE *)&textured);
+            DrawOTag((OT_TYPE *)&sprite);
+            failures +=
+                check_dither_pixels(o, o, (texel & COLOR_MAX) << RGB888_SHIFT,
+                                    ((texel >> 5) & COLOR_MAX) << RGB888_SHIFT,
+                                    ((texel >> 10) & COLOR_MAX) << RGB888_SHIFT, dither && !raw);
+            failures += check_texture(MIDDLE_X, texel, raw ? "raw sprite" : "modulated sprite");
+        }
+    }
+    return failures;
+}
+
 static int check_textured_polygon_dither(void) {
     enum {
         PAGE_X = 256,
@@ -890,10 +953,17 @@ static int check_textured_polygon_dither(void) {
     setXY4(&quad, x, x, end, x, x, end, end, end);
     setUV4(&quad, 0, 0, UV_END, 0, 0, UV_END, UV_END, UV_END);
     quad.tpage = getTPage(DIRECT_COLOR_TEXTURE, ADDITIVE_BLEND, PAGE_X, PAGE_Y);
+    int failures = check_flat_dither_eligibility(quad.tpage, texel);
     termPrim(&quad);
-    select_draw_mode(0, 1);
+    select_draw_mode(0, 0);
+    draw_tile(x, x, 0, 0, 0, 0);
     DrawOTag((OT_TYPE *)&quad);
-    int failures = check_texture(x, texel, "raw Gouraud polygon with dithering enabled");
+    failures += check_texture(x, texel, "raw Gouraud polygon with dithering disabled");
+
+    select_draw_mode(0, 1);
+    draw_tile(x, x, 0, 0, 0, 0);
+    DrawOTag((OT_TYPE *)&quad);
+    failures += check_texture(x, texel, "raw Gouraud polygon with dithering enabled");
     draw_tile(SAMPLE_X, TILE_ORIGIN, 0, 0, 0, 0);
     sample_texture(SAMPLE_X, 0, 0, 0);
     failures += check_texture(SAMPLE_X, texel, "texture page inherited from polygon");
@@ -907,6 +977,11 @@ static int check_textured_polygon_dither(void) {
     setRGB1(&quad, NEUTRAL, NEUTRAL, NEUTRAL);
     setRGB2(&quad, NEUTRAL, NEUTRAL, NEUTRAL);
     setRGB3(&quad, NEUTRAL, NEUTRAL, NEUTRAL);
+    select_draw_mode(0, 0);
+    DrawOTag((OT_TYPE *)&quad);
+    failures += check_texture(x, texel, "modulated Gouraud polygon with dithering disabled");
+
+    select_draw_mode(0, 1);
     DrawOTag((OT_TYPE *)&quad);
     failures += check_dither_pixels(x, x, RED << RGB888_SHIFT, GREEN << RGB888_SHIFT,
                                     BLUE << RGB888_SHIFT, 1);
@@ -988,10 +1063,11 @@ int main(void) {
     int failures = check_dither(TILE_ORIGIN, TILE_ORIGIN, 0);
     failures += check_dither(TILE_ORIGIN, TILE_ORIGIN, 1);
     failures += check_dither(TILE_ORIGIN + 1, TILE_ORIGIN + 2, 1);
-    failures += check_flat_line(0, 0);
-    failures += check_flat_line(0, 1);
-    failures += check_flat_line(1, 0);
-    failures += check_flat_line(1, 1);
+    failures += check_flat_line(0, 0, 0);
+    failures += check_flat_line(0, 0, 1);
+    failures += check_flat_line(0, 1, 1);
+    failures += check_flat_line(1, 0, 1);
+    failures += check_flat_line(1, 1, 1);
     failures += check_point_line();
     failures += check_sloped_and_shaded_lines();
     failures += check_sdk_polyline();
