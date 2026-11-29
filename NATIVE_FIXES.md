@@ -424,9 +424,12 @@ Follow the [main loop](src/main/main.c), [pad polling](src/main/input/pad.c),
 Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 [CD controller](https://psx-spx.consoledev.net/cdromdrive/) for voice and stream behavior.
 
-- [ ] **Simulation versus presentation.** Replay the same input on 60 Hz and a higher
-  refresh display where available. Compare game ticks, walking distance, event step,
-  and fade duration. Record duplicate or late presents separately from simulation drift.
+- [x] **Simulation versus presentation.** On D3D12 Release, 600 farm replay ticks and
+  80 status-menu ticks matched at 72 Hz windowed and 60 Hz fullscreen. The area transition
+  phase, player positions, game clock, and menu fade steps matched on each tick.
+- The replay covered 292 moving ticks and 18,560 horizontal units within areas. D3D12
+  submitted 600 frames at 72 Hz and 1,200 at 60 Hz, with 0 and 600 repeated frame IDs.
+  Each run had one late submission gap at the area transition, about 1.48 s and 1.47 s.
 - [ ] **Slow frames.** Introduce one bounded delay during a test transition. Trace the
   game clock, input edges, and audio tick through recovery. One press must trigger one
   action and queued events must retain their order.
