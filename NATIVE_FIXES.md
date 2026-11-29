@@ -391,9 +391,12 @@ Use small synthetic pixel patterns alongside scene captures.
 - Closing the farm status menu restored terrain on the next frame of the fade-in.
   Debug and Release matched 64 checkpoints. The first settled frame on each buffer
   matched all 4,096 center pixels sampled before opening the menu.
-- [ ] **Presentation and pixel aspect.** Open a diary or dialogue at several window
-  sizes. Check viewport centering, original 4:3 presentation, stable glyph baselines,
-  and the absence of stale edge pixels after a resize.
+- [x] **Presentation and pixel aspect.** D3D12 kept the status page and a
+  farmhouse dialogue centered at 4:3 in 24 Debug and Release captures. The
+  window moved from 320×240 through wide, tall, and odd sizes, then back to 640×480.
+- Every sampled glyph pixel matched nearest-neighbor scaling of the 320×240
+  baseline. All pixels outside the viewport were black, including after changing
+  the letterbox axis. Local captures and verifier are under `build/native/present-resize`.
 - [ ] **Display and draw buffer handoff.** Trace display origin, draw offset, clears,
   and the first shown frame when changing display environments. Check for stale VRAM,
   a one-frame flash, or a wrong field/stride where the game requests such a mode.
