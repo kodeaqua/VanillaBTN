@@ -430,9 +430,11 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - The replay covered 292 moving ticks and 18,560 horizontal units within areas. D3D12
   submitted 600 frames at 72 Hz and 1,200 at 60 Hz, with 0 and 600 repeated frame IDs.
   Each run had one late submission gap at the area transition, about 1.48 s and 1.47 s.
-- [ ] **Slow frames.** Introduce one bounded delay during a test transition. Trace the
-  game clock, input edges, and audio tick through recovery. One press must trigger one
-  action and queued events must retain their order.
+- [x] **Slow frames.** A 120 ms stall after pad polling in D3D12 Release left the game
+  clock, button edges, and menu fade sequence identical across 80 ticks. Holding Start
+  for six ticks opened the menu once, and a later Circle press closed it once.
+- The SEQ callback count stayed fixed during the stall and resumed at two callbacks
+  per game tick with no catch-up. Audio output timing remains open under audio clock drift.
 - [ ] **Controller transitions.** Hold a button across a shop/menu transition, release
   it, then disconnect and reconnect at idle. Check pressed, held, and released states,
   menu repeat, and whether a stale input confirms a purchase or skips dialogue.
