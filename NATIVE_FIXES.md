@@ -285,6 +285,26 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   The D3D12 farm replay matched the ten baseline ticks through 1848 with no
   sanitizer reports.
 
+#### Tomato minigame return
+
+- A D3D12 host probe seeds the farm from the title replay at tick 15, calls
+  its minigame event command and supplies controller pulses during the rounds.
+  The overlay reaches its own exit handler and requests the farm return.
+- In Debug and Release, the first terrain draw arrived 27 frames after the return request.
+  Two consecutive terrain draws restored the pre-entry camera matrix and
+  translation, projection center (160, 120), and projection distance 1000.
+- Both 320×240 RGB15 non-interlaced frame records kept reciprocal display and
+  draw origins at Y=0 and Y=240, with draw offsets matching the draw origins.
+  Local logs and checker are under `build/native/minigame-transition`.
+- In Release, both draw buffers produced nonblack pixels from the first sampled
+  return draw on each buffer. All 14 readbacks covered the fade-in and settled
+  frames. The 64×64 center region stabilized at 4,094 nonblack pixels per buffer.
+- Festival entry from player movement and dialogue, a PS1 comparison, and the
+  other four minigame routes remain open.
+- Disc scripts dispatch MG1–MG5 in events 411, 416, 417, 429, and 414. All five
+  are listed as mode-2 area triggers. MG5 uses areas 56–59. The other four use
+  areas 52–55 and 221–228.
+
 ### Texture sampling, rasterization, and display
 
 Trace producers in [anim.c](src/main/graphics/anim.c), [texture_pack.c](src/main/graphics/texture_pack.c),
