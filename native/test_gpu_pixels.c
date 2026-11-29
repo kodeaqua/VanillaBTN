@@ -30,9 +30,11 @@ enum {
     SPRITE_FLIP_Y = 0x2000,
     VRAM_WIDTH = 1024,
     VRAM_HEIGHT = 512,
-    LAST_TEXTURE_PAGE_X = VRAM_WIDTH - 64,
+    TEXTURE_PAGE_X_STEP = 64,
+    LAST_TEXTURE_PAGE_X = VRAM_WIDTH - TEXTURE_PAGE_X_STEP,
     LAST_CLUT_X = VRAM_WIDTH - 16,
     WORD_BLOCK_SIZE = 2,
+    COPY_SAMPLE_X = DRAW_SIZE - TILE_ORIGIN,
 };
 
 static unsigned rgb555(unsigned r, unsigned g, unsigned b) { return r | (g << 5) | (b << 10); }
@@ -368,6 +370,18 @@ static void sample_texture(int x, int clut, int u, int v) {
     DrawOTag((OT_TYPE *)&sprite);
 }
 
+static void sample_vram_row(int x, int y, int row, int width) {
+    SPRT sprite = {0};
+    SetSprt(&sprite);
+    setXY0(&sprite, COPY_SAMPLE_X, TILE_ORIGIN + row);
+    setWH(&sprite, width, 1);
+    setUV0(&sprite, x % TEXTURE_PAGE_X_STEP, y % TEXTURE_PAGE_SIZE);
+    setShadeTex(&sprite, 1);
+    termPrim(&sprite);
+    select_draw_mode(getTPage(DIRECT_COLOR_TEXTURE, 0, x, y), 0);
+    DrawOTag((OT_TYPE *)&sprite);
+}
+
 static int check_uniform_tile(int x, unsigned expected, unsigned mask, const char *source) {
     u16 pixels[TILE_PIXELS];
     read_tile(x, TILE_ORIGIN, pixels);
@@ -543,7 +557,13 @@ static int check_masked_transfers(void) {
 }
 
 static int check_copy_overlap(int x, unsigned flags) {
-    enum { COPY_WIDTH = 132, SHIFT = 2, PROTECTED = 4, FIRST_SPILLED = 130 };
+    enum {
+        COPY_BLOCK = 128,
+        COPY_WIDTH = COPY_BLOCK + TILE_SIZE,
+        SHIFT = 2,
+        PROTECTED = 4,
+        FIRST_SPILLED = COPY_BLOCK + SHIFT,
+    };
     RECT region = {x, TILE_ORIGIN, COPY_WIDTH + SHIFT, 1};
     RECT source = {x, TILE_ORIGIN, COPY_WIDTH, 1};
     u16 words[COPY_WIDTH + SHIFT];
@@ -557,9 +577,12 @@ static int check_copy_overlap(int x, unsigned flags) {
     LoadImage(&region, transfer);
     select_mask(flags);
     MoveImage(&source, x + SHIFT, TILE_ORIGIN);
+    select_mask(0);
+    sample_vram_row((x + COPY_BLOCK) % VRAM_WIDTH, TILE_ORIGIN, 0, TILE_SIZE);
+    u16 sampled[TILE_PIXELS];
+    read_tile(COPY_SAMPLE_X, TILE_ORIGIN, sampled);
     StoreImage(&region, transfer);
     DrawSync(0);
-    select_mask(0);
     memcpy(words, transfer, sizeof(words));
     for (int i = SHIFT; i < COPY_WIDTH + SHIFT; ++i) {
         unsigned color = i - 1;
@@ -573,6 +596,11 @@ static int check_copy_overlap(int x, unsigned flags) {
         if (words[i] != expected) {
             fprintf(stderr, "overlapping copy from %d at pixel %d: got %04x, expected %04x\n", x, i,
                     words[i], expected);
+            return 1;
+        }
+        if (i >= COPY_BLOCK && i < COPY_BLOCK + TILE_SIZE && sampled[i - COPY_BLOCK] != expected) {
+            fprintf(stderr, "overlapping copy sampled from %d at word %d: got %04x, expected %04x\n",
+                    x, i, sampled[i - COPY_BLOCK], expected);
             return 1;
         }
     }
@@ -627,12 +655,34 @@ static int check_edge_placement(const RECT *rect, const u16 expected[EDGE_WORDS]
     return 0;
 }
 
+static int check_edge_sample(const RECT *edge, const u16 expected[EDGE_WORDS]) {
+    for (int row = 0; row < EDGE_SIZE; ++row) {
+        sample_vram_row(edge->x, (edge->y + row) % VRAM_HEIGHT, row, EDGE_SIZE);
+    }
+    u16 drawn[TILE_PIXELS];
+    read_tile(COPY_SAMPLE_X, TILE_ORIGIN, drawn);
+    for (int row = 0; row < TILE_SIZE; ++row) {
+        for (int col = 0; col < TILE_SIZE; ++col) {
+            const u16 word = row < EDGE_SIZE && col < EDGE_SIZE ? expected[row * EDGE_SIZE + col] : 0;
+            const u16 actual = drawn[row * TILE_SIZE + col];
+            if (actual != word) {
+                fprintf(stderr, "wrapped copy sampled from (%d,%d) at (%d,%d): "
+                                "got %04x, expected %04x\n",
+                        edge->x, edge->y, col, row, actual, word);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static int check_transfer_edges(int x, int y) {
     const u16 words[EDGE_WORDS] = {1, 2, PIXEL_MASK_BIT | 3, 4, 5, 6, 7, 8, 9};
     const u16 zero[EDGE_WORDS] = {0};
     RECT edge = {x, y, EDGE_SIZE, EDGE_SIZE};
     RECT source = {128, 144, EDGE_SIZE, EDGE_SIZE};
     RECT dest = {192, 160, EDGE_SIZE, EDGE_SIZE};
+    RECT sampled = {COPY_SAMPLE_X, TILE_ORIGIN, TILE_SIZE, TILE_SIZE};
     select_mask(0);
     load_edge_words(&edge, words);
     int failures = check_edge_words(&edge, words, "wrapped upload and readback");
@@ -641,11 +691,14 @@ static int check_transfer_edges(int x, int y) {
 
     load_edge_words(&source, words);
     load_edge_words(&edge, zero);
+    ClearImage(&sampled, 0, 0, 0);
     MoveImage(&source, edge.x, edge.y);
+    failures += check_edge_sample(&edge, words);
     failures += check_edge_words(&edge, words, "wrapped copy destination");
     u16 protected[EDGE_WORDS] = {0};
     protected[EDGE_WORDS - 1] = PIXEL_MASK_BIT | 31;
     load_edge_words(&edge, protected);
+    ClearImage(&sampled, 0, 0, 0);
     select_mask(FORCE_MASK | CHECK_MASK);
     MoveImage(&source, edge.x, edge.y);
     u16 masked[EDGE_WORDS];
@@ -653,8 +706,9 @@ static int check_transfer_edges(int x, int y) {
         masked[i] = words[i] | PIXEL_MASK_BIT;
     }
     masked[EDGE_WORDS - 1] = protected[EDGE_WORDS - 1];
-    failures += check_edge_words(&edge, masked, "mask follows wrapped destination");
     select_mask(0);
+    failures += check_edge_sample(&edge, masked);
+    failures += check_edge_words(&edge, masked, "mask follows wrapped destination");
     load_edge_words(&edge, protected);
     select_mask(FORCE_MASK | CHECK_MASK);
     load_edge_words(&edge, words);
@@ -1709,6 +1763,34 @@ static void set_area_start(int x, int y) { draw_gp0(0xe3000000u | x | (y << 10))
 
 static void set_area_end(int x, int y) { draw_gp0(0xe4000000u | x | (y << 10)); }
 
+static int check_line_vram_corner(void) {
+    enum { X = VRAM_WIDTH - TILE_SIZE, Y = VRAM_HEIGHT - TILE_SIZE, RED = 8, ADDITIVE = 1 };
+    const u16 expected[TILE_PIXELS] = {[0] = RED, [5] = RED, [6] = RED * 2, [10] = RED, [15] = RED};
+    RECT region = {X, Y, TILE_SIZE, TILE_SIZE};
+    LINE_F3 line = {0};
+    SetLineF3(&line);
+    setXY3(&line, X, Y, X + 2, Y + 1, VRAM_WIDTH - 1, VRAM_HEIGHT - 1);
+    setRGB0(&line, RED << RGB888_SHIFT, 0, 0);
+    setSemiTrans(&line, 1);
+    termPrim(&line);
+
+    ClearImage(&region, 0, 0, 0);
+    set_area_end(VRAM_WIDTH - 1, VRAM_HEIGHT - 1);
+    select_draw_mode(getTPage(0, ADDITIVE, 0, 0), 0);
+    DrawOTag((OT_TYPE *)&line);
+    set_area_end(DRAW_SIZE - 1, DRAW_SIZE - 1);
+    u16 words[TILE_PIXELS];
+    read_tile(X, Y, words);
+    for (int i = 0; i < TILE_PIXELS; ++i) {
+        if (words[i] != expected[i]) {
+            fprintf(stderr, "polyline at the VRAM corner word %d: got %04x, expected %04x\n", i,
+                    words[i], expected[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int check_draw_area_registers(void) {
     enum { START = TILE_ORIGIN + 1, END = TILE_ORIGIN + 2, CORNER = TILE_ORIGIN + 3 };
     const int o = TILE_ORIGIN;
@@ -1804,6 +1886,7 @@ int main(void) {
     failures += check_point_line();
     failures += check_sloped_and_shaded_lines();
     failures += check_sdk_polyline();
+    failures += check_line_vram_corner();
     failures += check_large_line(0, 0);
     failures += check_large_line(0, 1);
     failures += check_large_line(1, 0);
