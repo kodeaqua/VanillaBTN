@@ -24,6 +24,8 @@ enum {
     INDEXED_8_BIT_TEXTURE = 1,
     DIRECT_COLOR_TEXTURE = 2,
     TEXTURE_PAGE_SIZE = 256,
+    SPRITE_FLIP_X = 0x1000,
+    SPRITE_FLIP_Y = 0x2000,
     VRAM_WIDTH = 1024,
     VRAM_HEIGHT = 512,
     LAST_TEXTURE_PAGE_X = VRAM_WIDTH - 64,
@@ -40,13 +42,15 @@ static void select_draw_mode(int tpage, int dither) {
     DrawOTag((OT_TYPE *)&mode);
 }
 
-static void select_mask(unsigned flags) {
+static void draw_gp0(u32 word) {
     DR_ENV command = {0};
     setlen(&command, 1);
-    command.code[0] = 0xe6000000u | flags;
+    command.code[0] = word;
     termPrim(&command);
     DrawOTag((OT_TYPE *)&command);
 }
+
+static void select_mask(unsigned flags) { draw_gp0(0xe6000000u | flags); }
 
 static void draw_tile(int x, int y, unsigned r, unsigned g, unsigned b, int semi_transparent) {
     POLY_G4 quad = {0};
@@ -1091,21 +1095,69 @@ static int check_sprite_uv_wrap(void) {
     load_word_block(PAGE_X, PAGE_Y + UV, colors[1]);
     load_word_block(PAGE_X + UV, PAGE_Y, colors[2]);
     load_word_block(PAGE_X, PAGE_Y, colors[3]);
-    select_draw_mode(getTPage(DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y), 0);
-    sample_texture(TILE_ORIGIN, 0, UV, UV);
-    read_tile(TILE_ORIGIN, TILE_ORIGIN, pixels);
-    for (int row = 0; row < TILE_SIZE; ++row) {
-        for (int col = 0; col < TILE_SIZE; ++col) {
-            unsigned quadrant = (row >= TILE_SIZE / 2) * 2 + (col >= TILE_SIZE / 2);
-            unsigned actual = pixels[row * TILE_SIZE + col] & COLOR_MASK;
-            if (actual != colors[quadrant]) {
-                fprintf(stderr, "sprite UV wrap at (%d,%d): got %04x, expected %04x\n", col, row,
-                        actual, colors[quadrant]);
-                return 1;
+    int failures = 0;
+    for (int mode = 0; mode < 4; ++mode) {
+        const int flip_x = mode & 1, flip_y = (mode >> 1) & 1;
+        const int tpage = getTPage(DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y);
+        draw_gp0(0xe1000000u | tpage | (flip_x ? SPRITE_FLIP_X : 0) | (flip_y ? SPRITE_FLIP_Y : 0));
+        draw_tile(TILE_ORIGIN, TILE_ORIGIN, 0, 0, 0, 0);
+        sample_texture(TILE_ORIGIN, 0, flip_x ? 0 : UV, flip_y ? 1 : UV);
+        read_tile(TILE_ORIGIN, TILE_ORIGIN, pixels);
+        for (int i = 0; i < TILE_PIXELS; ++i) {
+            const int row = i / TILE_SIZE, col = i % TILE_SIZE;
+            const int quadrant =
+                2 * ((row >= TILE_SIZE / 2) ^ flip_y) + ((col >= TILE_SIZE / 2) ^ flip_x);
+            if (pixels[i] != colors[quadrant]) {
+                fprintf(stderr, "sprite UV wrap flip=%d at (%d,%d): got %04x, expected %04x\n",
+                        mode, col, row, pixels[i], colors[quadrant]);
+                ++failures;
+                break;
             }
         }
     }
-    return 0;
+    select_draw_mode(0, 0);
+    return failures;
+}
+
+static int check_sprite_texture_window(void) {
+    enum { PAGE_X = 448, PAGE_Y = 256, ATLAS_SIZE = 16, CELL_SIZE = 8 };
+    u16 texels[ATLAS_SIZE * ATLAS_SIZE];
+    for (int i = 0; i < ATLAS_SIZE * ATLAS_SIZE; ++i) {
+        texels[i] = i + 1;
+    }
+    u_long data[ATLAS_SIZE * ATLAS_SIZE * sizeof(u16) / sizeof(u_long)];
+    memcpy(data, texels, sizeof(texels));
+    RECT atlas = {PAGE_X, PAGE_Y, ATLAS_SIZE, ATLAS_SIZE};
+    LoadImage(&atlas, data);
+
+    const int tpage = getTPage(DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y);
+    const int o = TILE_ORIGIN;
+    select_draw_mode(tpage, 0);
+    sample_texture(o, 0, CELL_SIZE - 2, CELL_SIZE - 2);
+    draw_gp0(0xe2000000u | 1 | (1 << 5) | (1 << 10) | (1 << 15));
+    sample_texture(o + TILE_SIZE, 0, CELL_SIZE - 2, CELL_SIZE - 2);
+    draw_gp0(0xe1000000u | tpage | SPRITE_FLIP_X | SPRITE_FLIP_Y);
+    sample_texture(o + 2 * TILE_SIZE, 0, CELL_SIZE, CELL_SIZE + 1);
+    draw_gp0(0xe2000000u);
+    select_draw_mode(0, 0);
+
+    static const int coords[][TILE_SIZE] = {{6, 7, 8, 9}, {14, 15, 8, 9}, {9, 8, 15, 14}};
+    int failures = 0;
+    for (int mode = 0; mode < (int)SDL_arraysize(coords); ++mode) {
+        u16 pixels[TILE_PIXELS];
+        read_tile(o + mode * TILE_SIZE, o, pixels);
+        for (int i = 0; i < TILE_PIXELS; ++i) {
+            const int u = coords[mode][i % TILE_SIZE], v = coords[mode][i / TILE_SIZE];
+            const u16 expected = texels[v * ATLAS_SIZE + u];
+            if (pixels[i] != expected) {
+                fprintf(stderr, "sprite texture window mode=%d word=%d: got %04x, expected %04x\n",
+                        mode, i, pixels[i], expected);
+                ++failures;
+                break;
+            }
+        }
+    }
+    return failures;
 }
 
 static int check_direct_page_wrap(void) {
@@ -1136,6 +1188,65 @@ static int check_indexed_page_and_clut_wrap(void) {
     sample_texture(TILE_ORIGIN, getClut(LAST_CLUT_X, CLUT_Y), UV, 0);
     return check_texture(TILE_ORIGIN, rgb555(0, COLOR_MAX, 0),
                          "same-frame 8-bit page and CLUT wrap");
+}
+
+static int check_indexed_page_and_palette_edges(void) {
+    enum {
+        PAGE_Y = 256,
+        PALETTE_Y = 96,
+        MAX_PALETTE_SIZE = 256,
+        EDGE_ROWS = 2,
+        UV = TEXTURE_PAGE_SIZE - EDGE_ROWS,
+    };
+    static const struct {
+        int format, texels_per_word, palette_size;
+        u16 words[4][EDGE_ROWS];
+        u8 indices[TILE_PIXELS];
+    } cases[] = {
+        {INDEXED_TEXTURE,
+         4,
+         16,
+         {{0x4321, 0x8765}, {0x8765, 0xcba9}, {0xcba9, 0xfedc}, {0x0fed, 0x4321}},
+         {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 15, 1, 2}},
+        {INDEXED_8_BIT_TEXTURE,
+         2,
+         MAX_PALETTE_SIZE,
+         {{0x100f, 0x807f}, {0x3231, 0xa0a1}, {0x0222, 0xfefe}, {0xe1e0, 0xffff}},
+         {15, 16, 49, 50, 127, 128, 161, 160, 34, 2, 224, 225, 254, 254, 255, 255}},
+    };
+    u16 palette[MAX_PALETTE_SIZE];
+    for (int i = 0; i < MAX_PALETTE_SIZE; ++i) {
+        palette[i] = rgb555(i & COLOR_MAX, i >> 5, COLOR_MAX - (i & COLOR_MAX));
+    }
+    u_long palette_words[MAX_PALETTE_SIZE * sizeof(u16) / sizeof(u_long)];
+    memcpy(palette_words, palette, sizeof(palette));
+    int failures = 0;
+    for (size_t c = 0; c < SDL_arraysize(cases); ++c) {
+        RECT pal = {LAST_CLUT_X, PALETTE_Y, cases[c].palette_size, 1};
+        LoadImage(&pal, palette_words);
+        const int right = (LAST_TEXTURE_PAGE_X + UV / cases[c].texels_per_word) % VRAM_WIDTH;
+        for (size_t i = 0; i < SDL_arraysize(cases[c].words); ++i) {
+            RECT tex = {i % 2 ? LAST_TEXTURE_PAGE_X : right,
+                        i < 2 ? VRAM_HEIGHT - EDGE_ROWS : PAGE_Y, 1, EDGE_ROWS};
+            u_long data = 0;
+            memcpy(&data, cases[c].words[i], sizeof(cases[c].words[i]));
+            LoadImage(&tex, &data);
+        }
+        select_draw_mode(getTPage(cases[c].format, 0, LAST_TEXTURE_PAGE_X, PAGE_Y), 0);
+        sample_texture(TILE_ORIGIN, getClut(LAST_CLUT_X, PALETTE_Y), UV, UV);
+        u16 pixels[TILE_PIXELS];
+        read_tile(TILE_ORIGIN, TILE_ORIGIN, pixels);
+        for (int i = 0; i < TILE_PIXELS; ++i) {
+            const u16 expected = palette[cases[c].indices[i]];
+            if (pixels[i] != expected) {
+                fprintf(stderr, "indexed page edge format=%d word=%d: got %04x, expected %04x\n",
+                        cases[c].format, i, pixels[i], expected);
+                ++failures;
+                break;
+            }
+        }
+    }
+    return failures;
 }
 
 int main(void) {
@@ -1181,8 +1292,10 @@ int main(void) {
     failures += check_clut_visibility();
     failures += check_textured_polygon_dither();
     failures += check_sprite_uv_wrap();
+    failures += check_sprite_texture_window();
     failures += check_direct_page_wrap();
     failures += check_indexed_page_and_clut_wrap();
+    failures += check_indexed_page_and_palette_edges();
     failures += check_color_arithmetic();
     failures += check_scaled_canvas_blend();
     return failures != 0;

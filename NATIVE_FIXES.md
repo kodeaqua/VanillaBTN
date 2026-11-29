@@ -71,9 +71,9 @@ sampled in the same frame. [GPU pixel test](native/test_gpu_pixels.c)
 - `LoadImage`, `MoveImage`, and `StoreImage` wrap at the right and bottom VRAM
   edges. D3D12 and Beetle PSX probes cover odd widths, corner wraps, mask flags,
   and overlapping copies in 128-word blocks.
-- D3D12 readback verifies sprite U/V wrap at 255 and right-to-left VRAM wrap
-  for 16-bit textures and 8-bit textures/CLUTs. Same-frame cases also verify
-  that a draw on the left edge is visible to the wrapped texture read.
+- D3D12 readback verifies sprite U/V wrap in both directions and VRAM wrapping
+  for direct-color and indexed textures. Same-frame cases check that writes
+  on the left edge are visible to a wrapped texture or palette read.
 - The D3D12 probe checks that raw Gouraud-textured polygons preserve RGB555
   texels and that modulated Gouraud-textured polygons apply the dither matrix.
 - Lines use the PS1 pixel grid and inclusive endpoints. D3D12 readback checks
@@ -239,12 +239,12 @@ Use small synthetic pixel patterns alongside scene captures.
 - [ ] **Quad diagonal and seams.** Put a checkerboard on an oblique quad and pan past
   it. Inspect the diagonal and its shared edge with the next tile for a discontinuity,
   a missing pixel, or a pixel blended twice. Compare opaque and translucent draws.
-- [ ] **Texture page and palette addressing.** Exercise 4-bit, 8-bit, and direct-color
-  draws with known texels at row and page edges. The final pixel must come from the
-  expected texel and, for indexed data, the expected palette entry.
-- [ ] **Sprite edges and texture windows.** Draw adjacent atlas cells with contrasting
-  borders, including flipped sprites and a repeating window. Check the first and last
-  columns for a missing texel, an extra column, or sampling from the neighboring cell.
+- [x] **Texture page and palette addressing.** D3D12 readbacks verify 4-bit nibbles,
+  8-bit bytes, and direct-color texels at UV and VRAM edges. Indexed readbacks
+  include a CLUT at the right edge and an 8-bit CLUT that wraps.
+- [x] **Sprite edges and texture windows.** D3D12 and Beetle PSX agree at atlas
+  boundaries and through repeating windows, with horizontal and vertical flip
+  and UV wrap. Horizontal flip starts on an odd U. [GPU pixel test](native/test_gpu_pixels.c)
 - [ ] **Drawing area and offset.** Clip a primitive across each edge of the drawing
   area, then switch frame buffers. Check the last included pixel on each side and
   verify the offset is applied exactly once to both world and interface draws.
