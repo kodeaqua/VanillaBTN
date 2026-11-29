@@ -927,9 +927,12 @@ static int check_clut_visibility(void) {
 
     /* Reuse both VRAM regions to detect a stale palette or a stale copied tile. */
     for (unsigned i = 0; i < sizeof(updated_colors) / sizeof(updated_colors[0]); ++i) {
+        DR_LOAD upload = {0};
         palette[CLUT_INDEX] = updated_colors[i];
-        memcpy(palette_data, palette, sizeof(palette));
-        LoadImage(&clut, palette_data);
+        SetDrawLoad(&upload, &clut);
+        memcpy(upload.p, palette, sizeof(palette));
+        termPrim(&upload);
+        DrawOTag((OT_TYPE *)&upload);
         select_draw_mode(indexed_page, 0);
         sample_texture(UPDATED_X, palette_id, 0, 0);
         MoveImage(&rendered_tile, COPY_X, TEXTURE_Y);
