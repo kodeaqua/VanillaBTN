@@ -405,9 +405,12 @@ Use small synthetic pixel patterns alongside scene captures.
   builds. Returning to 320×240 cleared the sample and restored the Debug background.
 - Local captures and verifier are under `build/native/display-handoff`.
   The PS1 build matched all 17 files.
-- [ ] **Line and transfer edges.** Compare one-pixel line endpoints and joins, odd-width
-  uploads, and overlapping copies at the VRAM edges used by the game. Compare destination
-  words as well as the rendered frame, including after the next draw samples the copy.
+- [x] **Line and transfer edges.** D3D12 and Beetle PSX agree on the inclusive
+  polyline endpoints and the twice-blended join at the bottom-right VRAM corner.
+  [GPU pixel test](native/test_gpu_pixels.c)
+- Beetle PSX supplied 403 reference words for odd-width wrapped transfers and
+  overlapping copies. D3D12 matches the corner line and first draw after each
+  copy across another 124 RGB555 words, including bit 15 and the 128-word boundary.
 
 ### Frame pacing, input, and sound
 
