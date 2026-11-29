@@ -427,9 +427,12 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - [x] **Simulation versus presentation.** On D3D12 Release, 600 farm replay ticks and
   80 status-menu ticks matched at 72 Hz windowed and 60 Hz fullscreen. The area transition
   phase, player positions, game clock, and menu fade steps matched on each tick.
-- The replay covered 292 moving ticks and 18,560 horizontal units within areas. D3D12
-  submitted 600 frames at 72 Hz and 1,200 at 60 Hz, with 0 and 600 repeated frame IDs.
-  Each run had one late submission gap at the area transition, about 1.48 s and 1.47 s.
+- The replay covered 292 moving ticks and 18,560 horizontal units within areas. On
+  frames that advanced replay input, D3D12 submitted 600 frames at 72 Hz and 1,200
+  at 60 Hz, with 0 and 600 repeated frame IDs.
+- Replay input paused for about 1.48 s during the area transition while D3D12 kept
+  submitting frames. Across the replay, 72 Hz had four gaps above 50.05 ms (56 ms max).
+  At 60 Hz all submission gaps were at or below 25 ms.
 - [x] **Slow frames.** A 120 ms stall after pad polling in D3D12 Release left the game
   clock, button edges, and menu fade sequence identical across 80 ticks. Holding Start
   for six ticks opened the menu once, and a later Circle press closed it once.
@@ -463,6 +466,15 @@ Use repeated area transitions for the following measurements.
 - [ ] **Cold and warm loads.** Time archive read, decode, texture upload, and the
   first visible frame separately. Compare the first farmhouse exit with a return visit.
   Optimize the stage that accounts for the measured delay.
+  - Release D3D12 at 72 Hz replayed the same exit three times per process. Each exit
+    took 300–302 ms in `scene_enter` and 1.484 s from the exit trigger to the next
+    playable frame. Five archive reads spent 185 ms waiting for VSync and 1.1–1.3 ms reading.
+  - The 611 texture blocks supplied 380,288 bytes of RGB555 input. Decode took 0.74 ms
+    and recording the GPU uploads took 10.6–10.7 ms on the CPU.
+  - Skipping only the archive VSync waits in a local trial reduced warm exits to
+    1.313–1.314 s with matching replay state. It increased the longest submission gap
+    from 98–99 ms to 300 ms on the first exit and 145–146 ms on returns. Keep the waits
+    while measuring transfer-buffer cost on the first exit.
 - [ ] **Read completion and cancellation.** Trace an area read interrupted by a new
   scene request. Check the next read's offset, byte count, destination lifetime,
   and completion event before allowing a worker or cache to service the request.
