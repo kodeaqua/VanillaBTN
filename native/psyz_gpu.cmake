@@ -123,6 +123,56 @@ file(READ "${psyz_gpu_draw}" gpu_draw)
 string(REPLACE "\r\n" "\n" gpu_draw "${gpu_draw}")
 patch_psyz_renderer_section(gpu_draw "static inline bool is_subtract_abr(" "void Draw_SetTexpageMode("
     "" "obsolete subtract grouping")
+patch_psyz_renderer_section(gpu_draw "void Draw_SetTexpageMode(ParamDrawTexpageMode* p) {"
+    "void Draw_SetTextureWindow("
+    [=[enum { SPRITE_FLIP_X = 0x1000, SPRITE_FLIP_Y = 0x2000 };
+static u16 sprite_flip_flags;
+
+static int FlippedSpriteUvOrigin(int uv, int extent) {
+    enum { UV_PERIOD = 256 };
+    /* Keep both vertex UVs unsigned and compensate for the sprite's half-pixel shift. */
+    return uv + 1 + ((extent + UV_PERIOD - 1) / UV_PERIOD) * UV_PERIOD;
+}
+
+void Draw_SetTexpageMode(ParamDrawTexpageMode* p) {
+    unsigned short mode = *(u_short*)p;
+    SetDither((mode & 0x200) ? 1 : 0);
+    cur_tpage = mode & 0x1ff;
+    sprite_flip_flags = mode & (SPRITE_FLIP_X | SPRITE_FLIP_Y);
+    if (p->tex_y_extra_vram) {
+        DEBUGF("tex_y_extra_vram not implemented");
+    }
+}
+]=] "sprite flip draw mode")
+patch_psyz_renderer(gpu_source [=[        if (isTextured) {
+            vertex_cur[0].u = tu;
+            vertex_cur[0].v = tv;
+            vertex_cur[1].u = tu + w;
+            vertex_cur[1].v = tv;
+            vertex_cur[2].u = tu;
+            vertex_cur[2].v = tv + h;
+            vertex_cur[3].u = tu + w;
+            vertex_cur[3].v = tv + h;
+        }]=] [=[        if (isTextured) {
+            const bool flip_x = (sprite_flip_flags & SPRITE_FLIP_X) != 0;
+            const bool flip_y = (sprite_flip_flags & SPRITE_FLIP_Y) != 0;
+            if (flip_x) {
+                tu = FlippedSpriteUvOrigin(tu | 1, w);
+            }
+            if (flip_y) {
+                tv = FlippedSpriteUvOrigin(tv, h);
+            }
+            const int u_end = tu + (flip_x ? -w : w);
+            const int v_end = tv + (flip_y ? -h : h);
+            vertex_cur[0].u = tu;
+            vertex_cur[0].v = tv;
+            vertex_cur[1].u = u_end;
+            vertex_cur[1].v = tv;
+            vertex_cur[2].u = tu;
+            vertex_cur[2].v = v_end;
+            vertex_cur[3].u = u_end;
+            vertex_cur[3].v = v_end;
+        }]=] "sprite flip texture coordinates")
 patch_psyz_renderer(gpu_draw [=[void Draw_SetMask(int bit0, int bit1) {
     if (bit0 || bit1) {
         NOT_IMPLEMENTED;
@@ -153,9 +203,16 @@ patch_psyz_renderer(gpu_source "        .blend_state = blend[mode],\n" "" "the t
 patch_psyz_renderer(gpu_source "psx_frag, psx_frag_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);"
     "psx_frag, psx_frag_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);" "background and mask inputs")
 patch_psyz_renderer(gpu_source "void Draw_Reset() { NOT_IMPLEMENTED; }"
-    "void Draw_Reset() { Draw_SetMask(0, 0); NOT_IMPLEMENTED; }" "mask reset")
+    [=[void Draw_Reset() {
+    Draw_SetMask(0, 0);
+    sprite_flip_flags = 0;
+    NOT_IMPLEMENTED;
+}]=] "draw state reset")
 patch_psyz_renderer(gpu_source "void ResetPlatform(void) {\n    cur_tpage = 0;"
-    "void ResetPlatform(void) {\n    vram_mask_flags = 0;\n    cur_tpage = 0;" "device mask reset")
+    [=[void ResetPlatform(void) {
+    vram_mask_flags = 0;
+    sprite_flip_flags = 0;
+    cur_tpage = 0;]=] "device draw state reset")
 patch_psyz_renderer_section(gpu_source "        for (int i = 0; i < BLEND_COUNT; i++) {"
     "        pipe_clear = CreateClearPipeline" "        pipe_tri = CreatePsxPipeline(psx_vs, psx_fs);\n"
     "the triangle pipeline allocation")
