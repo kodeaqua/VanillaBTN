@@ -185,6 +185,9 @@ and memory peaks as the success metrics.
   Check that ordinary rendering and any color fixes execute on the GPU.
   [SDL GPU API](https://wiki.libsdl.org/SDL3/CategoryGPU) ·
   [PIX GPU captures](https://devblogs.microsoft.com/pix/gpu-captures/)
+  - Release reported D3D12 on Radeon RX Vega, driver 31.0.21927.4000. During the
+    72 Hz farmhouse exit, CPU time in swapchain acquisition peaked at 0.066 ms
+    and submit at 3.25 ms. WPR returned `0xc5585011` on GPU capture start.
 - [ ] **Find the limiting CPU thread.** Attribute running time and blocked time to
   gameplay, packet preparation, CD/archive reads, or audio. Use the trace to choose
   between removing a wait, reducing CPU work, and scheduling independent work.
@@ -463,7 +466,7 @@ Start with [A_FILE reads](src/main/cd/afile.c), [frame storage](src/main/graphic
 [overlay storage](src/main/overlay_regions.c), and [save writes](native/card_file.c).
 Use repeated area transitions for the following measurements.
 
-- [ ] **Cold and warm loads.** Time archive read, decode, texture upload, and the
+- [x] **Cold and warm loads.** Time archive read, decode, texture upload, and the
   first visible frame separately. Compare the first farmhouse exit with a return visit.
   Optimize the stage that accounts for the measured delay.
   - Release D3D12 at 72 Hz replayed the same exit three times per process. Each exit
@@ -471,10 +474,17 @@ Use repeated area transitions for the following measurements.
     playable frame. Five archive reads spent 185 ms waiting for VSync and 1.1–1.3 ms reading.
   - The 611 texture blocks supplied 380,288 bytes of RGB555 input. Decode took 0.74 ms
     and recording the GPU uploads took 10.6–10.7 ms on the CPU.
-  - Skipping only the archive VSync waits in a local trial reduced warm exits to
-    1.313–1.314 s with matching replay state. It increased the longest submission gap
-    from 98–99 ms to 300 ms on the first exit and 145–146 ms on returns. Profile those
-    submission gaps before revisiting archive timing.
+  - Skipping the archive waits cut five loading submissions and raised the median
+    warm maximum submit gap from 97.83 ms to 145.58 ms. PsyZ now waits one VBlank
+    in `afile_read_sectors`, preserving the loading submit and event pump.
+  - At 72 Hz the warm median to input resumption fell from 1.484 s to 1.334 s, and
+    the median maximum submit gap fell from 97.83 ms to 55.46 ms. All 360 replay
+    ticks and 12 sampled RGB555 frame checksums matched.
+  - At 60 Hz fullscreen one paired exit took 1.504 s and 1.359 s, with maximum
+    submit gaps of 52.84 ms and 55.29 ms. The 90 replay ticks and three sampled
+    frames matched. The desktop returned to 72 Hz.
+  - The Release MG3 route restored projection and drew both farm buffers on return.
+    The matching PS1 build passed all 17 files.
 - [ ] **Read completion and cancellation.** Trace an area read interrupted by a new
   scene request. Check the next read's offset, byte count, destination lifetime,
   and completion event before allowing a worker or cache to service the request.
@@ -499,9 +509,20 @@ Use repeated area transitions for the following measurements.
   - Eleven palette samples over 44 ticks in area 60 matched before and after
     batching. Forward rows and separate rectangles matched in the synthetic fade
     probe. The PS1 matching build passed all 17 files.
-- [ ] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
+- [x] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
   the same scene. Group compatible submissions only where overlap, masking, and
   render-to-texture dependencies permit the original result.
+  - The 72 Hz farmhouse replay gave these D3D12 counts. Texture changes count
+    page or CLUT changes between textured triangles within a submission.
+
+  | Replay window | Triangle draws | Texture changes | Nonempty flushes |
+  | --- | ---: | ---: | --- |
+  | Inside, ticks 35–47 | 45 | 4,209 | 13 queue or other, 6 framebuffer reads by draws |
+  | Exit, replay held at tick 48 | 118 | 1,734 | 26 queue or other, 8 moves, 5 framebuffer reads by draws, 1 clear |
+  | Outside, ticks 49–75 | 198 | 6,389 | 26 moves, 13 framebuffer reads by draws, 1 queue or other |
+
+  - The exit recorded 645 RGBA texture uploads totaling 807,656 bytes. Bypassing
+    identical draw offsets and areas produced the same draw and flush counts.
 - [ ] **CPU thread ownership.** If profiling identifies costly decode work, measure
   queue latency as well as decode time. Load another area before a job completes;
   the late result must never install data in the new scene or stall the audio callback.

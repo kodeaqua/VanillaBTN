@@ -309,7 +309,12 @@ void afile_read_sectors(s32 unused, u32 start, u32 end, s32 mode, u8 *destinatio
         control = 0x80;
         do {
         } while (CdControl(0xE, &control, 0) == 0);
+#ifdef __psyz
+        /* PsyZ sets the CD mode synchronously. Present the loading frame and pump events. */
+        VSync(0);
+#else
         VSync(3);
+#endif
         CdRead(endSector, (u_long *)destination, 0x80);
     } while (CdReadSync(0, 0) != CD_READ_DONE);
 }
