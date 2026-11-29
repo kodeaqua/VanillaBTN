@@ -202,12 +202,13 @@ texture interpolation, and uneven presentation before changing any of them.
 
 ### Projection, camera, and visibility
 
-Start in [camera.c](src/main/geometry/camera.c), [model.c](src/main/geometry/model.c),
-[ground.c](src/main/geometry/ground.c), and the [scene view](src/overlay/11_GF_FARM/world/scene_view.c).
+Start in [camera.c](src/main/geometry/camera.c) and [model.c](src/main/geometry/model.c).
+The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain model.
+[ground.c](src/main/geometry/ground.c) uses its geometry for height queries.
 
-- [ ] **Locate the first rounding step.** Trace one model vertex and one terrain vertex
-  through world, camera, projected, packed, and submitted coordinates. Record where
-  fractional motion first disappears on each path.
+- [x] **Locate the first screen-space rounding step.** The farm replay traced one
+  model vertex and one terrain vertex from world coordinates through GTE projection,
+  packet packing, and D3D12 vertex submission at ticks 1, 3, 5, 7, 9, and 11.
 - [ ] **Keep vertex identity across primitives.** Draw two adjoining faces sharing a
   corner, then two distinct corners that round to the same XY at different depths.
   The shared corner must stay joined and the distinct corners must keep their own depth.
@@ -229,6 +230,20 @@ Start in [camera.c](src/main/geometry/camera.c), [model.c](src/main/geometry/mod
 - [ ] **Resolve equal-depth cases.** Trace submission order while an actor passes
   behind a fence and under a foreground effect. Preserve the game's tie order for
   overlapping layers when evaluating a depth-based correction for opaque polygons.
+
+#### Farm replay projection trace
+
+| Vertex at tick 5 | World XYZ | Camera XYZ | Screen XY before GTE truncation | Packed and submitted XY |
+|---|---|---|---|---|
+| Scene model | 1200, −200, 640 | 956, 186, 9268 | 263.14752, 140.06845 | 263, 140 |
+| Terrain | 1200, 0, −800 | −64, 823, 8444 | 152.42090, 217.46251 | 152, 217 |
+
+- Both paths lose screen fractions in PsyZ's `RTP_VERTEX` when `MUL_DIV_HI`
+  shifts the projection product by 16 bits. Packet packing and D3D12 kept the
+  resulting integers in all 12 samples.
+- The trace build replayed the same input through tick 1848 with 10 checkpoints.
+  Local repro and log are under `build/native/projection-trace` and
+  `build/native/parity-captures/demo-14`, respectively.
 
 ### Texture sampling, rasterization, and display
 
