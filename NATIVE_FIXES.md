@@ -333,8 +333,24 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - Debug and Release matched 101 route, round, and pixel checkpoints through
   the return to farmhouse area 81 at 17:30. The first terrain draw took
   27 frames. Both buffers passed the fade readback, with no Debug sanitizer errors.
-- Local logs and verifier are under `build/native/chicken-festival`. The PS1
-  festival comparison and the horse, dog, and swimming routes remain open.
+- Local logs and verifier are under `build/native/chicken-festival`.
+
+#### Horse race renderer recovery
+
+- Seed Spring 18 at 10:00 by the area 48 gate. Walk into festival area 222
+  and start the three spectator races with Barley. Walk out after the third
+  to return to farmhouse area 80 at 18:00.
+- The first race frame read runner `-1` before the finish order had a leader.
+  The native build now initializes the leader at the countdown transition.
+  The Docker PS1 check still matches all 17 files.
+- Debug and Release matched 308 checkpoints. All three returns drew terrain
+  after 27 frames, with the square's camera rotation and projection restored.
+  Both 320×240 RGB555 buffers passed the fade readback.
+- UBSan reported `index -1 out of bounds for type 'Mg1Entry[6]'` before the
+  fix and again with it removed from the same probe. The fixed Debug run was clean.
+- Local logs and verifier are under `build/native/horse-festival`. The PS1
+  gameplay comparison, the player-horse race, and the dog and swimming
+  festival routes remain open.
 
 ### Texture sampling, rasterization, and display
 
