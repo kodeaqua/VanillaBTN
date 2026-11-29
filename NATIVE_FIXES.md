@@ -254,9 +254,9 @@ Use small synthetic pixel patterns alongside scene captures.
 - [x] **Dither eligibility and Windows shaders.** D3D12 probes toggle dithering for
   flat and Gouraud polygons and lines, raw and modulated textures, and rectangles.
   The game build uses regenerated DXIL. [GPU pixel test](native/test_gpu_pixels.c)
-- [ ] **Color arithmetic.** Exercise black, nearly black, channel maxima, and a ramp
-  across quantization boundaries. Compare raw texture and modulated draws to locate
-  rounding, saturation, or a second color conversion before changing the shader.
+- [x] **Color arithmetic.** D3D12 and Beetle PSX matched 294,912 VRAM words for
+  raw texture and modulated draws. Modulation covers all 32 texel values and
+  256 shades per channel at every dither phase, with dithering on and off.
 - [ ] **Transparency and mask bits.** Use a known background and foreground for each
   PS1 semi-transparency equation, including odd RGB555 values and repeated overlaps
   that reveal rounding drift. Check transparent texels, opaque black, and mask

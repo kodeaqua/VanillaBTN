@@ -69,18 +69,19 @@ static void read_tile(int x, int y, u16 pixels[TILE_PIXELS]) {
     memcpy(pixels, transfer, sizeof(transfer));
 }
 
+static const int dither_offsets[TILE_SIZE][TILE_SIZE] = {
+    {-4, 0, -3, 1},
+    {2, -2, 3, -1},
+    {-3, 1, -4, 0},
+    {3, -1, 2, -2},
+};
+
 static int check_dither_pixels(int x, int y, int r, int g, int b, int enabled) {
-    static const int offsets[TILE_SIZE][TILE_SIZE] = {
-        {-4, 0, -3, 1},
-        {2, -2, 3, -1},
-        {-3, 1, -4, 0},
-        {3, -1, 2, -2},
-    };
     u16 pixels[TILE_PIXELS];
     read_tile(x, y, pixels);
     for (int row = 0; row < TILE_SIZE; ++row) {
         for (int col = 0; col < TILE_SIZE; ++col) {
-            int delta = enabled ? offsets[(y + row) % TILE_SIZE][(x + col) % TILE_SIZE] : 0;
+            int delta = enabled ? dither_offsets[(y + row) % TILE_SIZE][(x + col) % TILE_SIZE] : 0;
             unsigned expected = rgb555((r + delta) >> RGB888_SHIFT, (g + delta) >> RGB888_SHIFT,
                                        (b + delta) >> RGB888_SHIFT);
             unsigned actual = pixels[row * TILE_SIZE + col] & COLOR_MASK;
@@ -997,6 +998,90 @@ static int check_textured_polygon_dither(void) {
     return failures;
 }
 
+static unsigned modulated_channel(unsigned texel, unsigned shade, int dither) {
+    int value = (int)(texel * shade / (1 << (RGB888_SHIFT + 1))) + dither;
+    if (value < 0) {
+        return 0;
+    }
+    if (value > RGB888_MAX) {
+        return COLOR_MAX;
+    }
+    return (unsigned)value >> RGB888_SHIFT;
+}
+
+static int check_color_arithmetic(void) {
+    enum {
+        PAGE_X = 448,
+        PAGE_Y = 256,
+        WIDTH = (COLOR_MAX + 1) * TILE_SIZE,
+        HEIGHT = DRAW_SIZE,
+        SHADES_PER_BATCH = HEIGHT / TILE_SIZE,
+        BLUE_TEXEL_XOR = 10,
+        BLUE_SHADE_XOR = 0x5a,
+    };
+    u16 texels[WIDTH * TILE_SIZE];
+    for (int i = 0; i < WIDTH * TILE_SIZE; ++i) {
+        unsigned r = i % WIDTH / TILE_SIZE;
+        texels[i] = PIXEL_MASK_BIT | rgb555(r, COLOR_MAX - r, r ^ BLUE_TEXEL_XOR);
+    }
+    RECT texture = {PAGE_X, PAGE_Y, WIDTH, TILE_SIZE};
+    u_long upload[WIDTH * TILE_SIZE * sizeof(u16) / sizeof(u_long)];
+    memcpy(upload, texels, sizeof(texels));
+    select_mask(0);
+    LoadImage(&texture, upload);
+
+    POLY_FT4 quad = {0};
+    SetPolyFT4(&quad);
+    quad.tpage = getTPage(DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y);
+    setUV4(&quad, 0, 0, WIDTH, 0, 0, TILE_SIZE, WIDTH, TILE_SIZE);
+    termPrim(&quad);
+    RECT dest = {0, 0, WIDTH, HEIGHT};
+    u_long readback[WIDTH * HEIGHT * sizeof(u16) / sizeof(u_long)];
+    for (int mode = 0; mode < 3; ++mode) {
+        const int raw = mode == 2;
+        setShadeTex(&quad, raw);
+        select_draw_mode(0, mode != 0);
+        const int shade_count = raw ? SHADES_PER_BATCH : RGB888_MAX + 1;
+        for (int start = 0; start < shade_count; start += SHADES_PER_BATCH) {
+            ClearImage(&dest, 0, 0, 0);
+            for (int row = 0; row < HEIGHT; row += TILE_SIZE) {
+                int shade = start + row / TILE_SIZE;
+                setXY4(&quad, 0, row, WIDTH, row, 0, row + TILE_SIZE, WIDTH, row + TILE_SIZE);
+                setRGB0(&quad, shade, RGB888_MAX - shade, shade ^ BLUE_SHADE_XOR);
+                DrawOTag((OT_TYPE *)&quad);
+            }
+            StoreImage(&dest, readback);
+            DrawSync(0);
+            for (int y = 0; y < HEIGHT; ++y) {
+                unsigned shade = start + y / TILE_SIZE;
+                for (int x = 0; x < WIDTH; ++x) {
+                    unsigned r = x / TILE_SIZE;
+                    const int delta = mode == 1 ? dither_offsets[y % TILE_SIZE][x % TILE_SIZE] : 0;
+                    const unsigned expected =
+                        raw ? texels[x]
+                            : PIXEL_MASK_BIT |
+                                  rgb555(
+                                      modulated_channel(r, shade, delta),
+                                      modulated_channel(COLOR_MAX - r, RGB888_MAX - shade, delta),
+                                      modulated_channel(r ^ BLUE_TEXEL_XOR, shade ^ BLUE_SHADE_XOR,
+                                                        delta));
+                    u16 actual;
+                    memcpy(&actual, (const u8 *)readback + (y * WIDTH + x) * sizeof(actual),
+                           sizeof(actual));
+                    if (actual != expected) {
+                        fprintf(stderr,
+                                "color arithmetic mode=%d texel=%u shade=%u phase=%d,%d: "
+                                "got %04x, expected %04x\n",
+                                mode, r, shade, x % TILE_SIZE, y % TILE_SIZE, actual, expected);
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 static int check_sprite_uv_wrap(void) {
     enum { PAGE_X = 512, PAGE_Y = 256, UV = TEXTURE_PAGE_SIZE - TILE_SIZE / 2 };
     const u16 colors[] = {COLOR_MAX, rgb555(0, COLOR_MAX, 0), rgb555(0, 0, COLOR_MAX),
@@ -1098,6 +1183,7 @@ int main(void) {
     failures += check_sprite_uv_wrap();
     failures += check_direct_page_wrap();
     failures += check_indexed_page_and_clut_wrap();
+    failures += check_color_arithmetic();
     failures += check_scaled_canvas_blend();
     return failures != 0;
 }
