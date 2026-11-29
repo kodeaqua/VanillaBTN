@@ -271,6 +271,45 @@ patch_psyz_renderer(gpu_source [=[        for (int i = 0; i < BLEND_COUNT; i++) 
             blend_background = NULL;
         }]=] "triangle and background resource cleanup")
 
+# Append uploads to unused ranges so SDL only cycles when the buffer fills.
+patch_psyz_renderer(gpu_source "#define READBACK_ALIGN 512 // D3D12 texture copy placement alignment"
+    [=[#define TEXTURE_TRANSFER_ALIGN 512u // D3D12 texture copy placement alignment
+static Uint32 tex_upload_offset;
+static Uint32 tex_upload_used;
+
+static u8* MapTextureUpload(Uint32 bytes) {
+    if (bytes > VRAM_BYTES) {
+        return NULL;
+    }
+    const bool cycle = bytes > VRAM_BYTES - tex_upload_used;
+    const Uint32 offset = cycle ? 0 : tex_upload_used;
+    u8* map = SDL_MapGPUTransferBuffer(device, tex_upload_transfer, cycle);
+    if (!map) {
+        return NULL;
+    }
+    tex_upload_offset = offset;
+    tex_upload_used =
+        (offset + bytes + TEXTURE_TRANSFER_ALIGN - 1) & ~(TEXTURE_TRANSFER_ALIGN - 1);
+    return map + offset;
+}]=] "texture upload suballocation")
+patch_psyz_renderer(gpu_source
+    "(readback_used + bytes + READBACK_ALIGN - 1) & ~(READBACK_ALIGN - 1);"
+    "(readback_used + bytes + TEXTURE_TRANSFER_ALIGN - 1) & ~(TEXTURE_TRANSFER_ALIGN - 1);"
+    "shared texture transfer alignment")
+patch_psyz_renderer(gpu_source ".offset = (Uint32)((sy * pitch + sx) * 4),"
+    ".offset = tex_upload_offset + (Uint32)((sy * pitch + sx) * 4)," "VRAM upload offset")
+patch_psyz_renderer(gpu_source
+    "    u8* map = SDL_MapGPUTransferBuffer(device, tex_upload_transfer, true);"
+    "    u8* map = MapTextureUpload((Uint32)rect->w * (Uint32)rect->h * 4);"
+    "VRAM upload buffer range")
+patch_psyz_renderer(gpu_source "? SDL_MapGPUTransferBuffer(device, tex_upload_transfer, true)"
+    "? MapTextureUpload((Uint32)display_size.x * (Uint32)display_size.y * 4)" "RGB24 upload buffer")
+patch_psyz_renderer(gpu_source ".transfer_buffer = tex_upload_transfer};"
+    ".transfer_buffer = tex_upload_transfer, .offset = tex_upload_offset};" "RGB24 upload offset")
+patch_psyz_renderer(gpu_source "            tex_upload_transfer = NULL;"
+    "            tex_upload_transfer = NULL;\n            tex_upload_used = 0;"
+    "texture upload buffer reset")
+
 # Masked transfers keep the direct copy paths when both GP0(E6) flags are clear.
 patch_psyz_renderer(gpu_source "// places the image in tex_upload_transfer on the canvas, past the VRAM edges"
     "#include \"psyz_gpu_blend.h\"\n\n// places the image in tex_upload_transfer on the canvas, past the VRAM edges"

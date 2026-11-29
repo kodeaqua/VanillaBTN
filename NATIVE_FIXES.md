@@ -473,14 +473,20 @@ Use repeated area transitions for the following measurements.
     and recording the GPU uploads took 10.6–10.7 ms on the CPU.
   - Skipping only the archive VSync waits in a local trial reduced warm exits to
     1.313–1.314 s with matching replay state. It increased the longest submission gap
-    from 98–99 ms to 300 ms on the first exit and 145–146 ms on returns. Keep the waits
-    while measuring transfer-buffer cost on the first exit.
+    from 98–99 ms to 300 ms on the first exit and 145–146 ms on returns. Profile those
+    submission gaps before revisiting archive timing.
 - [ ] **Read completion and cancellation.** Trace an area read interrupted by a new
   scene request. Check the next read's offset, byte count, destination lifetime,
   and completion event before allowing a worker or cache to service the request.
 - [ ] **GPU residency and invalidation.** Count texture and palette upload bytes on a
   stationary frame and after a palette edit. Reuse unchanged content and invalidate
   the affected region when the game writes it, including overlapping VRAM aliases.
+  - Texture uploads now append to unused ranges in the 2 MiB transfer buffer and cycle
+    on wrap. Three D3D12 Release launches used one backing buffer through the first
+    farmhouse load, down from 337. The route stayed at two after repeated farmhouse exits.
+  - Median startup texture-map time fell from 179.9 ms to 0.095 ms. The same 540 replay
+    ticks, 18 RGB555 frame checksums, and upload byte totals matched across the paired
+    runs. The pixel suite checks queued uploads that cross the buffer boundary.
 - [ ] **GPU waits and readbacks.** Attribute each expensive wait to its consumer.
   For example, inspect the palette reads around `StoreImage` in `clut.c`. Compare
   wait duration and pixel output before and after reducing a redundant transfer.

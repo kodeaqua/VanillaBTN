@@ -718,6 +718,39 @@ static int check_transfer_edges(int x, int y) {
     return failures;
 }
 
+static int check_queued_texture_uploads(void) {
+    enum { BAND_HEIGHT = VRAM_HEIGHT / 2, TOP_COLOR = 0x001f, BOTTOM_COLOR = 0x03e0 };
+    _Alignas(u_long) static u16 transfer[VRAM_WIDTH * BAND_HEIGHT];
+    RECT top = {0, 0, VRAM_WIDTH, BAND_HEIGHT};
+    RECT bottom = {0, BAND_HEIGHT, VRAM_WIDTH, BAND_HEIGHT};
+    RECT corner = {VRAM_WIDTH - 2, VRAM_HEIGHT - 1, EDGE_SIZE, EDGE_SIZE};
+    const u16 marker[EDGE_WORDS] = {1, 2, PIXEL_MASK_BIT | 3, 4, 5, 6, 7, 8, 9};
+
+    select_mask(0);
+    for (size_t i = 0; i < sizeof(transfer) / sizeof(*transfer); ++i) {
+        transfer[i] = TOP_COLOR;
+    }
+    LoadImage(&top, (u_long *)transfer);
+    for (size_t i = 0; i < sizeof(transfer) / sizeof(*transfer); ++i) {
+        transfer[i] = BOTTOM_COLOR;
+    }
+    LoadImage(&bottom, (u_long *)transfer);
+    load_edge_words(&corner, marker);
+
+    u16 top_pixels[TILE_PIXELS];
+    u16 bottom_pixels[TILE_PIXELS];
+    read_tile(TILE_ORIGIN, TILE_ORIGIN, top_pixels);
+    read_tile(TILE_ORIGIN, BAND_HEIGHT + TILE_ORIGIN, bottom_pixels);
+    for (int i = 0; i < TILE_PIXELS; ++i) {
+        if (top_pixels[i] != TOP_COLOR || bottom_pixels[i] != BOTTOM_COLOR) {
+            fprintf(stderr, "queued uploads at word %d: top %04x, bottom %04x\n",
+                    i, top_pixels[i], bottom_pixels[i]);
+            return 1;
+        }
+    }
+    return check_edge_words(&corner, marker, "wrapped upload after filling the transfer buffer");
+}
+
 static int check_textured_blend(void) {
     enum { PAGE_X = 448, PAGE_Y = 256, SUBTRACT = 2, DST_RED = 17, SRC_RED = 7 };
     const u16 texels[TILE_SIZE] = {0, SRC_RED, PIXEL_MASK_BIT | SRC_RED, PIXEL_MASK_BIT};
@@ -1932,5 +1965,6 @@ int main(void) {
     failures += check_signed_draw_offsets();
     failures += check_scaled_canvas_blend();
     failures += check_signed_draw_offsets();
+    failures += check_queued_texture_uploads();
     return failures != 0;
 }
