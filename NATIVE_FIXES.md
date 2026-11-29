@@ -493,6 +493,12 @@ Use repeated area transitions for the following measurements.
   - The CLUT probe found that the native queue skipped `SetDrawLoad` uploads. D3D12
     now applies the packed RGB555 palette before subsequent draws. The same-frame
     sampling test and the area 60 day-to-night palette route verify the result.
+  - Adjacent CLUT rows share one readback. Over 128 setups of the game's reversed
+    row pair, D3D12 fence waits fell from 256 to 128 and median total time fell
+    from 23.17 ms to 11.84 ms across three runs.
+  - Eleven palette samples over 44 ticks in area 60 matched before and after
+    batching. Forward rows and separate rectangles matched in the synthetic fade
+    probe. The PS1 matching build passed all 17 files.
 - [ ] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
   the same scene. Group compatible submissions only where overlap, masking, and
   render-to-texture dependencies permit the original result.

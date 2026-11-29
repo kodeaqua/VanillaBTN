@@ -2,6 +2,9 @@
 #include <sys/types.h>
 #include <libgte.h>
 #include <libgpu.h>
+#ifdef __psyz
+#include <string.h>
+#endif
 #include "types.h"
 #include "clut.h"
 #include "frame_buffers.h"
@@ -26,14 +29,42 @@ void clut_fade_setup(ClutFade *fade, u_long *clut, s32 span, s32 fromX, s32 from
     rect.y = fromY + page;
     rect.w = 16;
     rect.h = 1;
-    StoreImage(&rect, clut);
-    DrawSync(0);
-    rect.x = toX;
-    rect.y = toY + page;
-    rect.w = 16;
-    rect.h = 1;
-    StoreImage(&rect, clut + 8);
-    DrawSync(0);
+#ifdef __psyz
+    enum {
+        CLUT_COLORS = 16,
+        CLUT_BYTES = CLUT_COLORS * sizeof(u16),
+        CLUT_WORDS = CLUT_BYTES / sizeof(u_long),
+        TO_CLUT_OFFSET = 8,
+        VRAM_WIDTH = 1024,
+        VRAM_HEIGHT = 512,
+    };
+    const s16 to_row = toY + page;
+    const s32 row_delta = (s32)rect.y - to_row;
+    const s32 from_is_lower = row_delta > 0;
+    const s16 first_row = from_is_lower ? to_row : rect.y;
+    if (fromX == toX && (u16)rect.x <= VRAM_WIDTH - CLUT_COLORS &&
+        (u16)first_row < VRAM_HEIGHT - 1 && (row_delta == 1 || row_delta == -1)) {
+        u_long rows[2 * CLUT_WORDS] = {0};
+        _Static_assert(CLUT_WORDS * sizeof(u_long) == CLUT_BYTES, "packed CLUT readback");
+        // Read adjacent rows with one GPU fence, then restore the blend's from/to order.
+        rect.y = first_row;
+        rect.h = 2;
+        StoreImage(&rect, rows);
+        DrawSync(0);
+        memcpy(clut, rows + from_is_lower * CLUT_WORDS, CLUT_BYTES);
+        memcpy(clut + TO_CLUT_OFFSET, rows + (1 - from_is_lower) * CLUT_WORDS, CLUT_BYTES);
+    } else
+#endif
+    {
+        StoreImage(&rect, clut);
+        DrawSync(0);
+        rect.x = toX;
+        rect.y = toY + page;
+        rect.w = 16;
+        rect.h = 1;
+        StoreImage(&rect, clut + 8);
+        DrawSync(0);
+    }
     fade->load.x = dstX;
     fade->load.y = dstY + page;
     fade->load.w = 16;
