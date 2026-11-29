@@ -297,8 +297,9 @@ set(triangle_runs [=[    const float grid_scale_x = GetDrawGridXScale();
         0.5f / (render_scale * grid_scale_x), 0.5f / render_scale,
         (float)target_size.w, (float)target_size.h,
     };
+    const FbOrigin shift = fb_index >= 0 ? canvas_shift[fb_index] : (FbOrigin){0};
     if (!SDL_GetRectIntersection(&clip, &target_rect, &clip) ||
-        !RenderTriangleRuns(cmd, &target, &viewport, &clip, offset_ubo, scaled_size)) {
+        !RenderTriangleRuns(cmd, &target, &viewport, &clip, offset_ubo, scaled_size, shift)) {
         Draw_ResetBuffer();
         return;
     }

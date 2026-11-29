@@ -82,8 +82,8 @@ sampled in the same frame. [GPU pixel test](native/test_gpu_pixels.c)
   and the draw after it. [GPU pixel test](native/test_gpu_pixels.c)
 - D3D12 matched 44,208 RGB555 samples from the captured PS1 line test, including
   sloped lines, shaded ramps, and flat polylines. [Hardware fixture](https://github.com/JaCzekanski/ps1-tests/tree/f727802fead1/gpu/lines)
-- At 2× render scale, dither still follows host pixels. The dither-coordinate
-  check below tracks preserving the logical grid at higher render scales.
+- Dithering follows logical VRAM coordinates on the 1× and 2× canvas. D3D12
+  readback checks shifted draw and framebuffer origins at 320×240 and 640×480.
 - Textured polygons update the page and blend mode for subsequent draws,
   including when clipping rejects the polygon. The D3D12 probe checks a
   following sprite and blend without an intervening draw-mode command.
@@ -246,9 +246,9 @@ Use small synthetic pixel patterns alongside scene captures.
 - [ ] **Drawing area and offset.** Clip a primitive across each edge of the drawing
   area, then switch frame buffers. Check the last included pixel on each side and
   verify the offset is applied exactly once to both world and interface draws.
-- [ ] **Dither coordinates.** Capture the same gradient at two window sizes and after
-  a drawing-offset change. Compare at the logical render grid. Window resizing and
-  higher internal render scales must preserve the pattern attached to a source pixel.
+- [x] **Dither coordinates.** D3D12 readback matches the 4×4 pattern on the logical
+  grid at both tested window sizes, after a drawing-offset change, and at 2×.
+  [GPU pixel test](native/test_gpu_pixels.c)
 - [ ] **Dither eligibility and Windows shaders.** Toggle the draw-environment bit for
   flat, Gouraud, raw-textured, and modulated polygons, lines, and sprites. Compare
   all 16 positions of the pattern and the quantized levels in the D3D12 output.

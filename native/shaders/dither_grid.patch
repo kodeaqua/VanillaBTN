@@ -1,0 +1,28 @@
+diff --git a/psyz/src/platform/shaders/psx.frag.glsl b/psyz/src/platform/shaders/psx.frag.glsl
+--- a/psyz/src/platform/shaders/psx.frag.glsl
++++ b/psyz/src/platform/shaders/psx.frag.glsl
+@@ -15,7 +15,11 @@ layout(location = 11) flat in uvec4 texWindow;
+
+ layout(set = 2, binding = 0) uniform sampler2D texVram;
+ layout(set = 2, binding = 1) uniform sampler2D texBackground;
+-layout(set = 3, binding = 0) uniform DrawMask { uint maskFlags; };
++layout(set = 3, binding = 0) uniform DrawState {
++    uint maskFlags;
++    float inverseRenderScale;
++    ivec2 canvasShift;
++};
+
+ const uint MASK_SET = 1u;
+ const uint MASK_CHECK = 2u;
+@@ -49,9 +53,8 @@ const mat4 ditherMatrix = mat4(
+     +3.0, -1.0, +2.0, -2.0);
+ vec3 applyDither(vec3 c) {
+     if (dither == 0u) return c;
+-    int dx = int(gl_FragCoord.x) & 3;
+-    int dy = int(gl_FragCoord.y) & 3;
+-    float off = ditherMatrix[dy][dx];
++    ivec2 phase = (ivec2(gl_FragCoord.xy * inverseRenderScale) - canvasShift) & 3;
++    float off = ditherMatrix[phase.y][phase.x];
+     vec3 c8 = c * 255.0 + off;
+     vec3 c5 = clamp(floor(c8 / 8.0), 0.0, 31.0);
+     return c5 / 31.0;
