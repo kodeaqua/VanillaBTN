@@ -99,10 +99,16 @@ static bool UploadTriangleData(SDL_GPUCommandBuffer *cmd, const Vertex *vertices
     return true;
 }
 
+typedef struct {
+    Uint32 mask_flags;
+    float inverse_render_scale;
+    Sint32 canvas_shift_x, canvas_shift_y;
+} FragmentDrawState;
+
 static void RenderTargetTriangles(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTargetInfo *target,
                                   const SDL_GPUViewport *viewport, const SDL_Rect *clip,
-                                  const float offset_ubo[6], SDL_Rect background, Uint32 flags,
-                                  Uint32 first, Uint32 count) {
+                                  const float offset_ubo[6], SDL_Rect background,
+                                  FragmentDrawState state, Uint32 first, Uint32 count) {
     SDL_GPUTexture *snapshot = vram_sample;
     if (background.w > 0 && background.h > 0) {
         snapshot = blend_background;
@@ -126,15 +132,16 @@ static void RenderTargetTriangles(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorT
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, SDL_arraysize(samplers));
     SDL_PushGPUVertexUniformData(cmd, 0, offset_ubo, 6 * sizeof(*offset_ubo));
-    SDL_PushGPUFragmentUniformData(cmd, 0, &flags, sizeof(flags));
+    SDL_PushGPUFragmentUniformData(cmd, 0, &state, sizeof(state));
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
     SDL_EndGPURenderPass(pass);
 }
 
 static bool RenderTriangleRuns(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTargetInfo *target,
                                const SDL_GPUViewport *viewport, const SDL_Rect *clip,
-                               const float offset_ubo[6], PsyzSize target_size) {
+                               const float offset_ubo[6], PsyzSize target_size, FbOrigin shift) {
     enum { TRIANGLE_INDEX_COUNT = 3 };
+    const FragmentDrawState state = {vram_mask_flags, 1.0f / (float)internal_res, shift.x, shift.y};
     int first_read = 0;
     while (first_read < n_indices && !TriangleReadsTarget(first_read)) {
         first_read += TRIANGLE_INDEX_COUNT;
@@ -163,7 +170,7 @@ static bool RenderTriangleRuns(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTarg
             end += TRIANGLE_INDEX_COUNT;
         }
 
-        RenderTargetTriangles(cmd, target, viewport, clip, offset_ubo, background, vram_mask_flags,
+        RenderTargetTriangles(cmd, target, viewport, clip, offset_ubo, background, state,
                               (Uint32)first, (Uint32)(end - first));
         first = end;
     }
@@ -199,9 +206,9 @@ static bool RenderMaskedTransfer(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *text
         .store_op = SDL_GPU_STOREOP_STORE,
     };
     const float offset_ubo[6] = {0.0f, 0.0f, 0.0f, 0.0f, (float)size.w, (float)size.h};
+    const FragmentDrawState state = {vram_mask_flags | VRAM_RAW_TRANSFER, 1.0f, 0, 0};
     RenderTargetTriangles(cmd, &target, NULL, &destination, offset_ubo,
-                          check ? destination : (SDL_Rect){0}, vram_mask_flags | VRAM_RAW_TRANSFER,
-                          0, SDL_arraysize(indices));
+                          check ? destination : (SDL_Rect){0}, state, 0, SDL_arraysize(indices));
     return true;
 }
 

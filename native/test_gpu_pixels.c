@@ -1,6 +1,7 @@
 #include <psyz.h>
 #include <libetc.h>
 #include <libgpu.h>
+#include <SDL3/SDL_video.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,6 +17,9 @@ enum {
     CHECK_MASK = 2,
     RGB888_MAX = 255,
     RGB888_SHIFT = 3,
+    DITHER_RED = 64,
+    DITHER_GREEN = 65,
+    DITHER_BLUE = 66,
     INDEXED_TEXTURE = 0,
     INDEXED_8_BIT_TEXTURE = 1,
     DIRECT_COLOR_TEXTURE = 2,
@@ -91,10 +95,9 @@ static int check_dither_pixels(int x, int y, int r, int g, int b, int enabled) {
 }
 
 static int check_dither(int x, int y, int enabled) {
-    enum { RED = 64, GREEN = 65, BLUE = 66 };
     select_draw_mode(0, enabled);
-    draw_tile(x, y, RED, GREEN, BLUE, 0);
-    return check_dither_pixels(x, y, RED, GREEN, BLUE, enabled);
+    draw_tile(x, y, DITHER_RED, DITHER_GREEN, DITHER_BLUE, 0);
+    return check_dither_pixels(x, y, DITHER_RED, DITHER_GREEN, DITHER_BLUE, enabled);
 }
 
 static int check_flat_line(int vertical, int reverse) {
@@ -187,7 +190,7 @@ static int check_large_line(int vertical, int oversized) {
     return 0;
 }
 
-static int check_sloped_and_shaded_lines(int test_dither) {
+static int check_sloped_and_shaded_lines(void) {
     enum {
         FLAT_RED = 0x400000ff,
         SHADED_RED = 0x500000ff,
@@ -271,9 +274,6 @@ static int check_sloped_and_shaded_lines(int test_dither) {
 #undef LINE_XY
     int failures = 0;
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
-        if (cases[c].dither && !test_dither) {
-            continue;
-        }
         DR_ENV command = {0};
         setlen(&command, cases[c].count);
         memcpy(command.code, cases[c].words, cases[c].count * sizeof(u32));
@@ -730,6 +730,47 @@ static int check_blend_channel_range(void) {
     return 0;
 }
 
+static int check_shifted_canvas_dither(void) {
+    enum { DISPLAY_X = 10, DISPLAY_Y = 9, DRAW_OFFSET_X = 1, DRAW_OFFSET_Y = 2, HEIGHT = 240 };
+    DISPENV display;
+    SetDefDispEnv(&display, DISPLAY_X, DISPLAY_Y, DRAW_SIZE, HEIGHT);
+    PutDispEnv(&display);
+
+    DRAWENV draw;
+    SetDefDrawEnv(&draw, DISPLAY_X, DISPLAY_Y, DRAW_SIZE, HEIGHT);
+    draw.ofs[0] += DRAW_OFFSET_X;
+    draw.ofs[1] += DRAW_OFFSET_Y;
+    PutDrawEnv(&draw);
+
+    int window_count = 0;
+    SDL_Window **windows = SDL_GetWindows(&window_count);
+    SDL_Window *window = windows && window_count == 1 ? windows[0] : NULL;
+    SDL_free(windows);
+    if (!window) {
+        fputs("Could not find the canvas test window\n", stderr);
+        return 1;
+    }
+
+    const PsyzSize window_sizes[] = {{320, 240}, {640, 480}};
+    int failures = 0;
+    for (size_t i = 0; i < SDL_arraysize(window_sizes); ++i) {
+        const PsyzSize size = window_sizes[i];
+        int w, h;
+        if (!SDL_SetWindowSize(window, size.w, size.h) || !SDL_SyncWindow(window) ||
+            !SDL_GetWindowSize(window, &w, &h) || w != size.w || h != size.h) {
+            fprintf(stderr, "Could not resize the canvas test window to %dx%d\n", size.w, size.h);
+            return 1;
+        }
+        VSync(0);
+        select_draw_mode(0, 1);
+        draw_tile(TILE_ORIGIN, TILE_ORIGIN, DITHER_RED, DITHER_GREEN, DITHER_BLUE, 0);
+        failures += check_dither_pixels(TILE_ORIGIN + DISPLAY_X + DRAW_OFFSET_X,
+                                        TILE_ORIGIN + DISPLAY_Y + DRAW_OFFSET_Y, DITHER_RED,
+                                        DITHER_GREEN, DITHER_BLUE, 1);
+    }
+    return failures;
+}
+
 static int check_scaled_canvas_blend(void) {
     enum { DISPLAY_HEIGHT = 240, CANVAS_WIDTH = 480, CANVAS_HEIGHT = 272, SCALE = 2 };
     DISPENV display;
@@ -740,9 +781,13 @@ static int check_scaled_canvas_blend(void) {
         fputs("Could not configure the 2x native canvas\n", stderr);
         return 1;
     }
-    return check_blend_precision() + check_textured_blend() + check_primitive_masks() +
-           check_masked_transfers() + check_sloped_and_shaded_lines(0) +
-           check_transfer_edges(VRAM_WIDTH - 2, VRAM_HEIGHT - 1);
+    int failures = check_blend_precision() + check_textured_blend() + check_primitive_masks() +
+                   check_masked_transfers() + check_sloped_and_shaded_lines() +
+                   check_transfer_edges(VRAM_WIDTH - 2, VRAM_HEIGHT - 1);
+    failures += check_dither(TILE_ORIGIN, TILE_ORIGIN, 0);
+    failures += check_dither(TILE_ORIGIN + 1, TILE_ORIGIN + 2, 1);
+    failures += check_shifted_canvas_dither();
+    return failures;
 }
 
 static int check_clear_draw_order(void) {
@@ -948,7 +993,7 @@ int main(void) {
     failures += check_flat_line(1, 0);
     failures += check_flat_line(1, 1);
     failures += check_point_line();
-    failures += check_sloped_and_shaded_lines(1);
+    failures += check_sloped_and_shaded_lines();
     failures += check_sdk_polyline();
     failures += check_large_line(0, 0);
     failures += check_large_line(0, 1);
