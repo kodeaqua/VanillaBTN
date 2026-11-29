@@ -22,7 +22,7 @@ interlace where a game route or reachable command stream shows a dependency.
 
 | Area | Observed in source | What to verify in the game |
 |---|---|---|
-| Projection | The model path runs GTE projection and writes packed XY into GPU packets. PsyZ's shader interpolates UVs with the same clip-space W for each vertex. [Model producer](src/main/geometry/model.c), [PsyZ vertex shader](https://github.com/Xeeynamo/psyz/blob/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/psyz/src/platform/shaders/psx.vert.glsl) | Record model and terrain jitter and texture drift. Follow the first rounding step in each producer. |
+| Projection | Native D3D12 model draws carry fractional XY and per-vertex depth from the GTE. The shader applies XY at 1/256-pixel precision and keeps affine UVs. [Model producer](src/main/geometry/model.c), [vertex shader patch](native/shaders/subpixel_geometry.patch) | Measure texture drift and compare camera motion across gameplay transitions. |
 | Dithering and color | The game enables dithering in its draw environments. The SDL3 GPU path tags eligible primitives and applies a 4×4 matrix in the fragment shader. [Draw environments](src/main/main.c), [PsyZ fragment shader](https://github.com/Xeeynamo/psyz/blob/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/psyz/src/platform/shaders/psx.frag.glsl) | Verify the matrix phase, primitive eligibility, and quantization in the Windows build. Look for a difference before changing the existing dither path. |
 | Mask bits | D3D12 applies GP0(E6h) to primitive writes, uploads and VRAM copies. The fragment shader carries the actual VRAM bit 15. [GPU draw and transfer code](native/psyz_gpu_blend.h) | Check mask-sensitive effects and transfers when expanding the gameplay routes. |
 | Display modes | The game sets 320×240 and 640×480 display environments. The backend has a separate RGB24 path and ignores the interlace flag. [Display environments](src/main/graphics/screen_fade.c), [SDL3 GPU backend](https://github.com/Xeeynamo/psyz/blob/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/psyz/src/platform/sdl3_gpu.c) | Record the mode bits the game actually requests. Schedule an interlace or RGB24 fix if a used mode produces a visible mismatch. |
@@ -139,7 +139,7 @@ on this host and collect separate samples for farm and minigame workloads.
 
 | Priority and task | Where to investigate | Acceptance check |
 |---|---|---|
-| [ ] P1. Stabilize projected 3D vertices | PS1 projected screen coordinates are integers. Follow a vertex through the GTE calls in [model.c](src/main/geometry/model.c), packet construction, and PsyZ vertex submission. Preserve fractional screen coordinates and camera-space depth **before** packing XY for eligible 3D draws. | During the recorded pan, projected positions advance smoothly and shared edges stay joined. Check camera changes and minigame exit. HUD and sprites retain pixel alignment. |
+| [ ] P1. Stabilize projected 3D vertices | Native TMD packets carry fractional XY and 16-bit camera depth through the GPU queue. The D3D12 vertex shader applies XY for valid model projections. Saturated primitives use their original integer XY. | During the recorded pan, projected positions advance smoothly and shared edges stay joined. Check camera changes and minigame exit. HUD and sprites retain pixel alignment. |
 | [ ] P1. Correct texture warping on 3D surfaces | The PS1 interpolates polygon UVs affinely. Once per-vertex depth survives projection, use perspective-correct interpolation for identified world polygons. Keep screen-space quads and sprite atlases on their existing path. | On the same sloping quad, a texture landmark stays attached during camera motion and across the triangle diagonal. Check UV boundaries, palette selection and flipped sprites. |
 | [ ] P1. Diagnose popping and wrong occlusion | Trace near-camera geometry, winding, ordering-table insertion and [primitive clipping](native/gpu_primitives.c). Inspect opaque geometry separately from layered sprites, shadows, and semi-transparent draws whose result depends on submission order. | For each recorded disappearance or overlap, show which draw changed order or was culled. Verify the corrected frame and neighboring frames, including foreground scenery and effects. |
 | [ ] P2. Correct dithering and color conversion | PS1 draw state can apply ordered dithering before RGB555 quantization. Compare the dither-enabled and disabled paths on a flat-to-shaded gradient. Check primitive eligibility, native pixel coordinates, and single application of quantization. | With dithering enabled, the 4×4 pattern has the reference phase and intensity. With it disabled, the same draw has no pattern. Check fades, unshaded sprites, text, and color band boundaries. |
@@ -209,9 +209,9 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - [x] **Locate the first screen-space rounding step.** The farm replay traced one
   model vertex and one terrain vertex from world coordinates through GTE projection,
   packet packing, and D3D12 vertex submission at ticks 1, 3, 5, 7, 9, and 11.
-- [ ] **Keep vertex identity across primitives.** Draw two adjoining faces sharing a
-  corner, then two distinct corners that round to the same XY at different depths.
-  The shared corner must stay joined and the distinct corners must keep their own depth.
+- [x] **Keep vertex identity across primitives.** The model packet fixture checks
+  that adjoining triangles retain the same shared corners and that vertices sharing
+  integer XY keep their separate fractional positions and depths.
 - [ ] **Keep precision data within its frame.** Reuse a packet address after an area
   transition and alternate frame buffers. Verify that the new draw receives the new
   vertices and that a sprite at the old address cannot inherit world depth.
@@ -244,6 +244,18 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - The trace build replayed the same input through tick 1848 with 10 checkpoints.
   Local repro and log are under `build/native/projection-trace` and
   `build/native/parity-captures/demo-14`, respectively.
+
+#### Native subpixel draws
+
+- In 12 farm samples, the submitted XY was within 1/256 pixel of the GTE result
+  before packing and the depth matched exactly. At tick 5, the scene model
+  submitted (263.14453, 140.06641, 9268) and terrain (152.41797, 217.46094, 8444).
+- The D3D12 pixel test checks the expected raster edge of a fractional model quad
+  and checks sprite alignment after reusing its packet address and vertex storage.
+- The same test fails at the first pixel when the renderer discards the fractions.
+  The packet fixture also checks that a GTE divide overflow uses original integer XY.
+- Debug and Release passed all seven native checks. The Debug farm replay reached
+  tick 1848 with 10 checkpoints and no sanitizer reports. Release booted from disc.
 
 ### Texture sampling, rasterization, and display
 

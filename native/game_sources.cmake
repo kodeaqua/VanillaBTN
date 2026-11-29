@@ -5,12 +5,13 @@ endif()
 
 enable_language(CXX)
 add_subdirectory("${VANILLABTN_PSYZ_SOURCE_DIR}/psyz" psyz EXCLUDE_FROM_ALL)
-# Apply the hardware triangle limits before PsyZ sends packets to the renderer.
-set_property(SOURCE "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/psyz/libgpu.c"
-    TARGET_DIRECTORY psyz APPEND PROPERTY COMPILE_DEFINITIONS
-    Draw_PushPrim=vanillabtn_gpu_push_prim)
 if(PSYZ_RENDERER STREQUAL "sdl3_gpu")
     include(psyz_gpu.cmake)
+else()
+    # Apply the hardware triangle limits before PsyZ sends packets to the renderer.
+    set_property(SOURCE "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/psyz/libgpu.c"
+        TARGET_DIRECTORY psyz APPEND PROPERTY COMPILE_DEFINITIONS
+        Draw_PushPrim=vanillabtn_gpu_push_prim)
 endif()
 
 # Reuse the PS1 manifests for source selection while linking the game as one host executable.
@@ -30,6 +31,9 @@ endfunction()
 foreach(image IN LISTS VANILLABTN_IMAGE_DIRS)
     add_subdirectory("${PROJECT_SOURCE_DIR}/${image}" "${image}")
 endforeach()
+if(PSYZ_RENDERER STREQUAL "sdl3_gpu")
+    vanillabtn_attach_model_projection()
+endif()
 
 list(TRANSFORM VANILLABTN_INCLUDE_DIRS PREPEND "${PROJECT_SOURCE_DIR}/")
 target_include_directories(vanillabtn PRIVATE ${VANILLABTN_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}")
