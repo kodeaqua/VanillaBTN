@@ -76,18 +76,20 @@ sampled in the same frame. [GPU pixel test](native/test_gpu_pixels.c)
   that a draw on the left edge is visible to the wrapped texture read.
 - The D3D12 probe checks that raw Gouraud-textured polygons preserve RGB555
   texels and that modulated Gouraud-textured polygons apply the dither matrix.
-- Horizontal and vertical monochrome lines include both endpoints in both
-  directions. The D3D12 probe checks their dithering and surrounding pixels.
-- Coincident Gouraud line vertices draw one pixel in the first vertex's color.
-- Lines spanning more than 1023 pixels horizontally or 511 vertically are
-  rejected. The D3D12 probe also verifies the last accepted span on each axis.
+- Lines use the PS1 pixel grid and inclusive endpoints. D3D12 readback checks
+  oblique ties, Gouraud interpolation, zero-length lines, and span limits.
+- Polyline joins blend once per segment. D3D12 checks the x64 `LINE_F4` terminator
+  and the draw after it. [GPU pixel test](native/test_gpu_pixels.c)
+- D3D12 matched 44,208 RGB555 samples from the captured PS1 line test, including
+  sloped lines, shaded ramps, and flat polylines. [Hardware fixture](https://github.com/JaCzekanski/ps1-tests/tree/f727802fead1/gpu/lines)
+- At 2× render scale, dither still follows host pixels. The dither-coordinate
+  check below tracks preserving the logical grid at higher render scales.
 - Textured polygons update the page and blend mode for subsequent draws,
   including when clipping rejects the polygon. The D3D12 probe checks a
   following sprite and blend without an intervening draw-mode command.
 - A VRAM clear executes in packet order with overlapping geometry. A D3D12
   probe checks draws before and after the clear and outside its rectangle.
-- Keep flat polygons, rectangles, oblique lines, and non-degenerate Gouraud
-  lines open until their probes run.
+- Keep flat polygons and rectangles open until their dither probes run.
 
 | D3D12 RGB555 probe | Previous readback | Current readback |
 | --- | --- | --- |
@@ -245,8 +247,8 @@ Use small synthetic pixel patterns alongside scene captures.
   area, then switch frame buffers. Check the last included pixel on each side and
   verify the offset is applied exactly once to both world and interface draws.
 - [ ] **Dither coordinates.** Capture the same gradient at two window sizes and after
-  a drawing-offset change. Compare at the logical render grid. Resizing the window
-  must preserve the pattern attached to a given source pixel.
+  a drawing-offset change. Compare at the logical render grid. Window resizing and
+  higher internal render scales must preserve the pattern attached to a source pixel.
 - [ ] **Dither eligibility and Windows shaders.** Toggle the draw-environment bit for
   flat, Gouraud, raw-textured, and modulated polygons, lines, and sprites. Compare
   all 16 positions of the pattern and the quantized levels in the D3D12 output.

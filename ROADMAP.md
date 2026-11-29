@@ -14,6 +14,8 @@ to prioritize PS1 parity fixes, PGXP-style corrections, and host optimization at
 - Windows D3D12 fixes cover RGB555 quarter blending and texture reads that wrap
   at UV or VRAM boundaries. GPU readback also covers dithering and same-frame VRAM/CLUT updates.
   [Regression and baseline results](NATIVE_FIXES.md#first-regression-probes)
+- Line samples match the PS1 hardware capture for slopes, Gouraud gradients, and
+  flat polyline joins. [Line and transfer probes](NATIVE_FIXES.md#first-regression-probes)
 
 ## Project decisions
 

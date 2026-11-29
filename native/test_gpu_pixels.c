@@ -187,6 +187,144 @@ static int check_large_line(int vertical, int oversized) {
     return 0;
 }
 
+static int check_sloped_and_shaded_lines(int test_dither) {
+    enum {
+        FLAT_RED = 0x400000ff,
+        SHADED_RED = 0x500000ff,
+        SHADED_BLUE = 0x50ff0000,
+        SHADED_RED_POLYLINE = 0x580000ff,
+        FLAT_RED_POLYLINE = 0x480000ff,
+        ADDITIVE_RED_POLYLINE = 0x4a000040,
+        POLYLINE_END = 0x50005000,
+    };
+#define LINE_XY(x, y) ((TILE_ORIGIN + (x)) | ((TILE_ORIGIN + (y)) << 16))
+    /* RGB555 words read from the same GP0 packets in Beetle PSX software. */
+    static const struct {
+        const char *name;
+        int count;
+        int dither;
+        u32 words[10];
+        u16 expected[TILE_PIXELS];
+    } cases[] = {
+        {"shallow +",
+         3,
+         0,
+         {FLAT_RED, LINE_XY(0, 0), LINE_XY(2, 1)},
+         {[0] = 31, [5] = 31, [6] = 31}},
+        {"shallow - reversed",
+         3,
+         0,
+         {FLAT_RED, LINE_XY(2, 1), LINE_XY(0, 2)},
+         {[5] = 31, [6] = 31, [8] = 31}},
+        {"steep +", 3, 0, {FLAT_RED, LINE_XY(0, 0), LINE_XY(1, 2)}, {[0] = 31, [4] = 31, [9] = 31}},
+        {"steep - reversed",
+         3,
+         0,
+         {FLAT_RED, LINE_XY(1, 0), LINE_XY(0, 2)},
+         {[1] = 31, [4] = 31, [8] = 31}},
+        {"Gouraud horizontal",
+         4,
+         0,
+         {SHADED_RED, LINE_XY(0, 0), 0xff0000, LINE_XY(3, 0)},
+         {0x001f, 0x2815, 0x540a, 0x7c00}},
+        {"Gouraud vertical reversed",
+         4,
+         0,
+         {SHADED_BLUE, LINE_XY(0, 3), 0x0000ff, LINE_XY(0, 0)},
+         {[0] = 0x001f, [4] = 0x2815, [8] = 0x540a, [12] = 0x7c00}},
+        {"Gouraud diagonal reversed",
+         4,
+         0,
+         {SHADED_RED, LINE_XY(3, 0), 0xff0000, LINE_XY(0, 3)},
+         {[3] = 0x001f, [6] = 0x2815, [9] = 0x540a, [12] = 0x7c00}},
+        {"Gouraud dither",
+         4,
+         1,
+         {0x50424140, LINE_XY(0, 0), 0x484643, LINE_XY(3, 2)},
+         {[0] = 0x1ce7, [5] = 0x2107, [6] = 0x2508, [11] = 0x2508}},
+        {"blended polyline join",
+         5,
+         0,
+         {ADDITIVE_RED_POLYLINE, LINE_XY(0, 0), LINE_XY(2, 1), LINE_XY(3, 3), POLYLINE_END},
+         {[0] = 8, [5] = 8, [6] = 16, [10] = 8, [15] = 8}},
+        {"Gouraud polyline join",
+         7,
+         0,
+         {SHADED_RED_POLYLINE, LINE_XY(0, 0), 0x00ff00, LINE_XY(2, 1), 0xff0000, LINE_XY(3, 3),
+          POLYLINE_END},
+         {[0] = 0x001f, [5] = 0x0210, [6] = 0x03e0, [10] = 0x4200, [15] = 0x7c00}},
+        {"extended polyline followed by a line",
+         10,
+         0,
+         {FLAT_RED_POLYLINE, LINE_XY(0, 0), LINE_XY(1, 0), LINE_XY(1, 1), LINE_XY(2, 1),
+          LINE_XY(2, 2), POLYLINE_END, 0x4000ff00, LINE_XY(0, 3), LINE_XY(3, 3)},
+         {[0] = 31,
+          [1] = 31,
+          [5] = 31,
+          [6] = 31,
+          [10] = 31,
+          [12] = 0x03e0,
+          [13] = 0x03e0,
+          [14] = 0x03e0,
+          [15] = 0x03e0}},
+    };
+#undef LINE_XY
+    int failures = 0;
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
+        if (cases[c].dither && !test_dither) {
+            continue;
+        }
+        DR_ENV command = {0};
+        setlen(&command, cases[c].count);
+        memcpy(command.code, cases[c].words, cases[c].count * sizeof(u32));
+        termPrim(&command);
+
+        select_draw_mode(0, 0);
+        draw_tile(TILE_ORIGIN, TILE_ORIGIN, 0, 0, 0, 0);
+        select_draw_mode(getTPage(0, 1, 0, 0), cases[c].dither);
+        DrawOTag((OT_TYPE *)&command);
+        u16 words[TILE_PIXELS];
+        read_tile(TILE_ORIGIN, TILE_ORIGIN, words);
+        for (int i = 0; i < TILE_PIXELS; ++i) {
+            if (words[i] != cases[c].expected[i]) {
+                fprintf(stderr, "%s at (%d,%d): got %04x, expected %04x\n", cases[c].name,
+                        i % TILE_SIZE, i / TILE_SIZE, words[i], cases[c].expected[i]);
+                ++failures;
+                break;
+            }
+        }
+    }
+    return failures;
+}
+
+static int check_sdk_polyline(void) {
+    const int o = TILE_ORIGIN;
+    LINE_F4 line = {0};
+    SetLineF4(&line);
+    setXY4(&line, o + 1, o + 1, o + 2, o + 1, o + 2, o + 2, o + 3, o + 2);
+    setRGB0(&line, RGB888_MAX, 0, 0);
+    termPrim(&line);
+
+    select_draw_mode(0, 0);
+    draw_tile(o, o, 0, 0, 0, 0);
+    DrawOTag((OT_TYPE *)&line);
+    draw_tile(o, o + 3, 0, RGB888_MAX, 0, 0);
+    u16 words[TILE_PIXELS];
+    read_tile(o, o, words);
+    const u16 expected[TILE_PIXELS] = {
+        [5] = COLOR_MAX,       [6] = COLOR_MAX,       [10] = COLOR_MAX,      [11] = COLOR_MAX,
+        [12] = COLOR_MAX << 5, [13] = COLOR_MAX << 5, [14] = COLOR_MAX << 5, [15] = COLOR_MAX << 5,
+    };
+    for (int i = 0; i < TILE_PIXELS; ++i) {
+        if (words[i] != expected[i]) {
+            fprintf(stderr, "SDK polyline and next draw at word %d: got %04x, expected %04x\n", i,
+                    words[i], expected[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int check_blend(int blend, unsigned expected) {
     u16 pixels[TILE_PIXELS];
     select_draw_mode(getTPage(0, blend, 0, 0), 0);
@@ -603,7 +741,8 @@ static int check_scaled_canvas_blend(void) {
         return 1;
     }
     return check_blend_precision() + check_textured_blend() + check_primitive_masks() +
-           check_masked_transfers() + check_transfer_edges(VRAM_WIDTH - 2, VRAM_HEIGHT - 1);
+           check_masked_transfers() + check_sloped_and_shaded_lines(0) +
+           check_transfer_edges(VRAM_WIDTH - 2, VRAM_HEIGHT - 1);
 }
 
 static int check_clear_draw_order(void) {
@@ -809,6 +948,8 @@ int main(void) {
     failures += check_flat_line(1, 0);
     failures += check_flat_line(1, 1);
     failures += check_point_line();
+    failures += check_sloped_and_shaded_lines(1);
+    failures += check_sdk_polyline();
     failures += check_large_line(0, 0);
     failures += check_large_line(0, 1);
     failures += check_large_line(1, 0);
