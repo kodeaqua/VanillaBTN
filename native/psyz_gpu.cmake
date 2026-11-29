@@ -222,6 +222,7 @@ void Draw_SetMask(int bit0, int bit1) {
         vram_mask_flags = flags;
     }
 }]=] "packet-ordered VRAM mask flags")
+include(psyz_projection.cmake)
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_sdl3_draw.h"
     CONTENT "#line 1 \"psyz/src/platform/sdl3_draw.h\"\n${gpu_draw}" @ONLY)
 patch_psyz_renderer(gpu_source "#include \"sdl3_draw.h\""

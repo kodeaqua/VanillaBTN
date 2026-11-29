@@ -23,7 +23,10 @@ int main(void) {
         return 1;
     }
 
-    u_long quad[] = {0x2c000000, 0, 0x12340000, 1, 0x56780000, 1u << 16, 0, 513u << 16, 0};
+    const u_long tagged_xy = ((u_long)0x10008040 << 32) | 1;
+    u_long quad[] = {
+        0x2c000000, 0, 0x12340000, tagged_xy, 0x56780000, 1u << 16, 0, 513u << 16, 0,
+    };
     if (vanillabtn_gpu_push_prim(quad, 9) != 9 || calls != 2 || drawn[7] != quad[3] ||
         drawn[1] != quad[1] || drawn[2] != quad[2] || drawn[4] != quad[4] ||
         quad[7] != (513u << 16)) {

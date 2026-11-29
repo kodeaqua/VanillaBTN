@@ -1,20 +1,25 @@
-# PsyZ Windows fragment shader
+# PsyZ Windows shaders
 
 The game build uses `psx_frag.dxil` with the pinned PsyZ `00fb42e` renderer.
 The shader blends in RGB555, applies the VRAM mask, wraps texture reads, and
 anchors dithering to logical VRAM coordinates. The renderer supplies the
 previous GPU target contents for draws and transfers that inspect the destination.
+`psx_vert.dxil` applies the fractional screen coordinates carried by model packets.
 See [NOTICE](../../NOTICE) for the PsyZ MPL 2.0 terms.
 
 To regenerate the blob in a disposable PsyZ checkout, apply `texture_wrap.patch`,
 `blend_rgb555.patch`, `vram_mask.patch`, and `dither_grid.patch` in that order
 at the PsyZ repository root.
-Run the fragment steps below in the shader directory.
+Apply `subpixel_geometry.patch` for the vertex shader. Run these commands in
+the shader directory.
 
 ```sh
 glslang -V --target-env vulkan1.0 -S frag psx.frag.glsl -o psx.frag.spv
 spirv-cross --hlsl --shader-model 60 psx.frag.spv --output psx.frag.hlsl
 dxc -T ps_6_0 -E main psx.frag.hlsl -Fo psx_frag.dxil
+glslang -V --target-env vulkan1.0 -S vert psx.vert.glsl -o psx.vert.spv
+spirv-cross --hlsl --shader-model 60 psx.vert.spv --output psx.vert.hlsl
+dxc -T vs_6_0 -E main psx.vert.hlsl -Fo psx_vert.dxil
 ```
 
 The checked-in artifact uses glslang 16.6.0, SPIRV-Cross

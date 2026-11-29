@@ -11,8 +11,8 @@ Windows game build dependencies:
 - PsyZ runtime (psyz/src/platform and psyz/src/psyz): MPL 2.0.
   Obtain the runtime source used by the documented build from:
   https://github.com/Xeeynamo/psyz/tree/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/psyz/src
-  The Windows pixel shader in native/shaders also uses MPL 2.0.
-  Its source is the pinned PsyZ psx.frag.glsl with the patches in native/shaders.
+  The Windows shaders in native/shaders also use MPL 2.0.
+  Their sources are the pinned PsyZ psx.frag.glsl and psx.vert.glsl with local patches.
   The accompanying GPU draw code in native/psyz_gpu_blend.h also uses MPL 2.0.
 - PsyZ SDK decompilation (decomp): MIT, see the upstream decomp/LICENSE.
   https://github.com/Xeeynamo/psyz/tree/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/decomp

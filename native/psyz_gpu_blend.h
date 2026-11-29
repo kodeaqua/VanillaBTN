@@ -36,23 +36,30 @@ static bool TriangleReadsTarget(int first) {
 
 static SDL_Rect BlendTriangleBounds(int first, const SDL_Rect *clip, float scale_x, float scale_y,
                                     float offset_x, float offset_y) {
+    const float fraction = 1.0f / (1 << PROJECTION_FRACTION_BITS);
     const Vertex *v = &vertex_buf[index_buf[first]];
-    int left = v->x, right = v->x, top = v->y, bottom = v->y;
+    float left = v->x + fraction * (v->projection & PROJECTION_FRACTION_MASK);
+    float top =
+        v->y + fraction * ((v->projection >> PROJECTION_FRACTION_BITS) & PROJECTION_FRACTION_MASK);
+    float right = left, bottom = top;
     for (int i = 1; i < 3; ++i) {
         v = &vertex_buf[index_buf[first + i]];
-        left = SDL_min(left, v->x);
-        right = SDL_max(right, v->x);
-        top = SDL_min(top, v->y);
-        bottom = SDL_max(bottom, v->y);
+        const float x = v->x + fraction * (v->projection & PROJECTION_FRACTION_MASK);
+        const float y = v->y + fraction * ((v->projection >> PROJECTION_FRACTION_BITS) &
+                                           PROJECTION_FRACTION_MASK);
+        left = SDL_min(left, x);
+        right = SDL_max(right, x);
+        top = SDL_min(top, y);
+        bottom = SDL_max(bottom, y);
     }
     const int clip_right = clip->x + clip->w;
     const int clip_bottom = clip->y + clip->h;
     /* The extra pixel covers the polygon center shift and viewport rounding. */
-    left = (int)SDL_clamp(SDL_floorf(left * scale_x + offset_x) - 1.0f, clip->x, clip_right);
-    right = (int)SDL_clamp(SDL_ceilf(right * scale_x + offset_x) + 1.0f, clip->x, clip_right);
-    top = (int)SDL_clamp(SDL_floorf(top * scale_y + offset_y) - 1.0f, clip->y, clip_bottom);
-    bottom = (int)SDL_clamp(SDL_ceilf(bottom * scale_y + offset_y) + 1.0f, clip->y, clip_bottom);
-    return (SDL_Rect){left, top, right - left, bottom - top};
+    const int x0 = SDL_clamp(SDL_floorf(left * scale_x + offset_x) - 1.0f, clip->x, clip_right);
+    const int x1 = SDL_clamp(SDL_ceilf(right * scale_x + offset_x) + 1.0f, clip->x, clip_right);
+    const int y0 = SDL_clamp(SDL_floorf(top * scale_y + offset_y) - 1.0f, clip->y, clip_bottom);
+    const int y1 = SDL_clamp(SDL_ceilf(bottom * scale_y + offset_y) + 1.0f, clip->y, clip_bottom);
+    return (SDL_Rect){x0, y0, x1 - x0, y1 - y0};
 }
 
 static void CopyTextureRegion(SDL_GPUCopyPass *pass, SDL_GPUTexture *source,

@@ -1,9 +1,11 @@
 #include <psyz.h>
 #include <libetc.h>
 #include <libgpu.h>
+#include <psyz/gte.h>
 #include <SDL3/SDL_video.h>
 #include <stdio.h>
 #include <string.h>
+#include "geometry_precision.h"
 
 enum {
     DRAW_SIZE = 256,
@@ -871,6 +873,138 @@ static void load_word_block(int x, int y, u16 word) {
     LoadImage(&block, transfer);
 }
 
+static void set_test_projection(void) {
+    enum { GTE_ONE = 4096, SCREEN_DISTANCE = 256 };
+    MATRIX identity = {.m = {{GTE_ONE, 0, 0}, {0, GTE_ONE, 0}, {0, 0, GTE_ONE}}};
+    InitGeom();
+    SetRotMatrix(&identity);
+    SetTransMatrix(&identity);
+    SetGeomOffset(TILE_ORIGIN, TILE_ORIGIN);
+    SetGeomScreen(SCREEN_DISTANCE);
+}
+
+static void copy_test_triangle(POLY_F3 *triangle, u_long words[4]) {
+    const u8 *payload = (const u8 *)triangle + sizeof(OT_TYPE);
+    for (unsigned i = 0; i < 4; ++i) {
+        u32 word;
+        memcpy(&word, payload + i * sizeof(word), sizeof(word));
+        words[i] = word;
+    }
+    vanillabtn_queue_projection((const OT_TYPE *)triangle, words, 4);
+}
+
+static int check_projection_transport(void) {
+    enum { NEAR_Z = 1024, FAR_Z = NEAR_Z * 2, CLOSE_Z = 64, WORD_BITS = 32 };
+    SVECTOR points[] = {
+        {3, 0, NEAR_Z, 0}, {3, 0, FAR_Z, 0}, {3, 16, NEAR_Z, 0}, {-1, 16, NEAR_Z, 0}};
+    POLY_F3 first = {0}, second = {0};
+    SetPolyF3(&first);
+    SetPolyF3(&second);
+    set_test_projection();
+    Psyz_GteLdv3(&points[0], &points[1], &points[2]);
+    Psyz_GteRtpt();
+    Psyz_GteStsxy3F3(&first);
+    vanillabtn_tag_projected_model((OT_TYPE *)&first);
+
+    Psyz_GteLdv3(&points[2], &points[0], &points[3]);
+    Psyz_GteRtpt();
+    Psyz_GteStsxy3F3(&second);
+    vanillabtn_tag_projected_model((OT_TYPE *)&second);
+
+    u_long a[4], b[4];
+    copy_test_triangle(&first, a);
+    copy_test_triangle(&second, b);
+    const u32 near_projection = (NEAR_Z << PROJECTION_DEPTH_SHIFT) | 192;
+    const u32 far_projection = (FAR_Z << PROJECTION_DEPTH_SHIFT) | 96;
+    if ((u32)a[1] != (u32)a[2] || a[1] >> WORD_BITS != near_projection ||
+        a[2] >> WORD_BITS != far_projection || a[1] != b[2] || a[3] != b[1] ||
+        b[3] >> WORD_BITS != near_projection || second.x2 != TILE_ORIGIN - 1) {
+        fputs("Model packet projection lost a vertex, fraction, or depth\n", stderr);
+        return 1;
+    }
+
+    SetPolyF3(&first);
+    copy_test_triangle(&first, a);
+    if ((a[1] | a[2] | a[3]) >> WORD_BITS) {
+        fputs("An untagged packet reused previous projection data\n", stderr);
+        return 1;
+    }
+
+    points[0].vz = CLOSE_Z;
+    Psyz_GteLdv3(&points[0], &points[1], &points[2]);
+    Psyz_GteRtpt();
+    Psyz_GteStsxy3F3(&first);
+    vanillabtn_tag_projected_model((OT_TYPE *)&first);
+    copy_test_triangle(&first, a);
+    if ((a[1] | a[2] | a[3]) >> WORD_BITS) {
+        fputs("A projection with GTE divide overflow should use original coordinates\n", stderr);
+        return 1;
+    }
+    return 0;
+}
+
+static int check_subpixel_model_draw(void) {
+    enum { DEPTH = 1024, RIGHT = 19, BOTTOM = 16, PAGE_X = 448, PAGE_Y = 256 };
+    SVECTOR points[] = {
+        {3, 0, DEPTH, 0}, {RIGHT, 0, DEPTH, 0}, {3, BOTTOM, DEPTH, 0}, {RIGHT, BOTTOM, DEPTH, 0}};
+    union {
+        POLY_F4 quad;
+        SPRT sprite;
+    } packet = {0};
+    SetPolyF4(&packet.quad);
+    setRGB0(&packet.quad, RGB888_MAX, 0, 0);
+    set_test_projection();
+    Psyz_GteLdv3(&points[0], &points[1], &points[2]);
+    Psyz_GteRtpt();
+    Psyz_GteStsxy3F4(&packet.quad);
+    Psyz_GteLdv0(&points[3]);
+    Psyz_GteRtps();
+    u32 last_xy;
+    Psyz_GteStsxy(&last_xy);
+    packet.quad.x3 = (s16)last_xy;
+    packet.quad.y3 = (s16)(last_xy >> 16);
+    vanillabtn_tag_projected_model((OT_TYPE *)&packet.quad);
+    termPrim(&packet.quad);
+
+    const unsigned green = COLOR_MAX << 5;
+    for (int y = 0; y < TILE_SIZE; y += WORD_BLOCK_SIZE) {
+        for (int x = 0; x < TILE_SIZE; x += WORD_BLOCK_SIZE) {
+            load_word_block(PAGE_X + x, PAGE_Y + y, green);
+        }
+    }
+    const int o = TILE_ORIGIN;
+    const int sprite_x = o + TILE_SIZE * 2;
+    RECT region = {o, o, TILE_SIZE * 3, TILE_SIZE};
+    ClearImage(&region, 0, 0, 0);
+    select_draw_mode(getTPage(DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y), 0);
+    DrawOTag((OT_TYPE *)&packet.quad);
+
+    SetSprt(&packet.sprite);
+    setShadeTex(&packet.sprite, 1);
+    setXY0(&packet.sprite, sprite_x, o);
+    setUV0(&packet.sprite, 0, 0);
+    setWH(&packet.sprite, TILE_SIZE, TILE_SIZE);
+    termPrim(&packet.sprite);
+    DrawOTag((OT_TYPE *)&packet.sprite);
+
+    u16 pixels[TILE_PIXELS];
+    read_tile(o, o, pixels);
+    for (int i = 0; i < TILE_PIXELS; ++i) {
+        const u16 expected = i % TILE_SIZE ? COLOR_MAX : 0;
+        if (pixels[i] != expected) {
+            fprintf(stderr, "subpixel model pixel %d: got %04x, expected %04x\n", i, pixels[i],
+                    expected);
+            return 1;
+        }
+    }
+    int failures = check_texture(sprite_x, green, "sprite reusing the queued model packet");
+    RECT sprite = {sprite_x, o, TILE_SIZE, TILE_SIZE};
+    ClearImage(&sprite, 0, 0, 0);
+    DrawOTag((OT_TYPE *)&packet.sprite);
+    failures += check_texture(sprite_x, green, "sprite reusing the model vertex buffer");
+    return failures;
+}
+
 static int check_flat_dither_eligibility(int tpage, unsigned texel) {
     enum { NEUTRAL = 128, MIDDLE_X = TILE_ORIGIN + TILE_SIZE, UV_END = TILE_SIZE - 1 };
     const int o = TILE_ORIGIN;
@@ -1370,6 +1504,8 @@ int main(void) {
     failures += check_transfer_edges(VRAM_WIDTH - 2, VRAM_HEIGHT - 1);
     failures += check_clear_draw_order();
     failures += check_copy_visibility();
+    failures += check_projection_transport();
+    failures += check_subpixel_model_draw();
     failures += check_clut_visibility();
     failures += check_textured_polygon_dither();
     failures += check_sprite_uv_wrap();
