@@ -5,13 +5,14 @@ The shader blends in RGB555, applies the VRAM mask, wraps texture reads, and
 anchors dithering to logical VRAM coordinates. The renderer supplies the
 previous GPU target contents for draws and transfers that inspect the destination.
 `psx_vert.dxil` applies the fractional screen coordinates carried by model packets.
+The shaders weight model UVs by reciprocal camera depth before sampling the texture.
 See [NOTICE](../../NOTICE) for the PsyZ MPL 2.0 terms.
 
 To regenerate the blob in a disposable PsyZ checkout, apply `texture_wrap.patch`,
 `blend_rgb555.patch`, `vram_mask.patch`, and `dither_grid.patch` in that order
 at the PsyZ repository root.
-Apply `subpixel_geometry.patch` for the vertex shader. Run these commands in
-the shader directory.
+Then apply `subpixel_geometry.patch` and `perspective_uv.patch` in that order.
+Run these commands in the shader directory.
 
 ```sh
 glslang -V --target-env vulkan1.0 -S frag psx.frag.glsl -o psx.frag.spv
