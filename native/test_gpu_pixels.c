@@ -883,6 +883,143 @@ static void set_test_projection(void) {
     SetGeomScreen(SCREEN_DISTANCE);
 }
 
+static int check_gte_near_plane(void) {
+    enum {
+        DIV_OVERFLOW = 1u << 17,
+        DEPTH_SATURATION = 1u << 18,
+        XY_SATURATION = (1u << 14) | (1u << 13),
+        IR3_SATURATION = 1u << 22,
+        IR0_SATURATION = 1u << 12,
+        RED_SATURATION = 1u << 21,
+        CUE_BITS = 12,
+        CUE_ONE = 1 << CUE_BITS,
+        DQA = 27,
+        DQB = 28,
+        IR0 = 8,
+        RGBC = 6,
+        RGB2 = 22,
+    };
+    const unsigned error_flag = 1u << 31;
+    // Recorded with a synthetic PS-X EXE in Beetle PSX software mode.
+    const struct {
+        SVECTOR vertex;
+        int camera_z;
+        unsigned flag, xy, z, cue, color, color_flag;
+        int winding;
+    } cases[] = {
+        {{-8, -8, -1, 0},
+         0,
+         error_flag | DIV_OVERFLOW | DEPTH_SATURATION,
+         0x00100010,
+         0,
+         1023,
+         0x349134ff,
+         RED_SATURATION,
+         432},
+        {{-8, -8, 0, 0},
+         0,
+         error_flag | DIV_OVERFLOW,
+         0x00100010,
+         0,
+         1023,
+         0x349134ff,
+         RED_SATURATION,
+         432},
+        {{-8, -8, 128, 0},
+         0,
+         error_flag | DIV_OVERFLOW,
+         0x00100010,
+         128,
+         1023,
+         0x349134ff,
+         RED_SATURATION,
+         432},
+        {{-8, -8, 129, 0}, 0, 0, 0x00100010, 129, 1016, 0x349134ff, RED_SATURATION, 432},
+        {{-8, -8, 256, 0}, 0, 0, 0x00180018, 256, 512, 0x34893aff, RED_SATURATION, 240},
+        {{1200, -1200, 256, 0},
+         0,
+         error_flag | XY_SATURATION,
+         0xfc0003ff,
+         256,
+         512,
+         0x34893aff,
+         RED_SATURATION,
+         828},
+        {{-8, -8, 256, 0},
+         65536,
+         error_flag | IR3_SATURATION | DEPTH_SATURATION,
+         0x001f001f,
+         65535,
+         2,
+         0x34803fe0,
+         0,
+         1},
+    };
+    SVECTOR corner_b = {16, -8, 512, 0}, corner_c = {-8, 16, 512, 0};
+    set_test_projection();
+    Psyz_GteCtrlWrite(DQA, 32);
+    Psyz_GteCtrlWrite(DQB, 0);
+    SetFarColor(512, 16, 200);
+
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        MATRIX view = {.t = {0, 0, cases[i].camera_z}};
+        SetTransMatrix(&view);
+        SVECTOR vertex = cases[i].vertex;
+        Psyz_GteLdv3(&vertex, &corner_b, &corner_c);
+        Psyz_GteRtpt();
+        const unsigned flag = Psyz_GteReadflg();
+        unsigned xy, z, depths[3];
+        Psyz_GteStsxy0(&xy);
+        Psyz_GteStsz3c(depths);
+        Psyz_GteNclip();
+        int winding;
+        Psyz_GteStopz(&winding);
+        if (flag != cases[i].flag || xy != cases[i].xy || depths[0] != cases[i].z ||
+            winding != cases[i].winding) {
+            fprintf(stderr, "GTE RTPT case %u: flags=%08x XY=%08x Z=%u winding=%d\n", i, flag, xy,
+                    depths[0], winding);
+            return 1;
+        }
+
+        Psyz_GteLdv0(&vertex);
+        Psyz_GteRtps();
+        const unsigned single_flag = Psyz_GteReadflg();
+        const unsigned cue = Psyz_GteDataRead(IR0);
+        Psyz_GteStsxy(&xy);
+        Psyz_GteStsz(&z);
+        Psyz_GteDataWrite(RGBC, 0x348040e0);
+        Psyz_GteDpcs();
+        const unsigned color = Psyz_GteDataRead(RGB2);
+        const unsigned color_flag = Psyz_GteReadflg();
+        if (single_flag != cases[i].flag || xy != cases[i].xy || z != cases[i].z ||
+            cue != cases[i].cue || color != cases[i].color || color_flag != cases[i].color_flag) {
+            fprintf(stderr,
+                    "GTE RTPS/DPCS case %u: flags=%08x XY=%08x Z=%u IR0=%u RGB=%08x flags=%08x\n",
+                    i, single_flag, xy, z, cue, color, color_flag);
+            return 1;
+        }
+    }
+
+    MATRIX identity_translation = {0};
+    SetTransMatrix(&identity_translation);
+    Psyz_GteCtrlWrite(DQA, 0);
+    SVECTOR vertex = {-8, -8, 256, 0};
+    const unsigned substeps[] = {1, CUE_ONE - 1, CUE_ONE};
+    for (unsigned i = 0; i < sizeof(substeps) / sizeof(substeps[0]); ++i) {
+        Psyz_GteCtrlWrite(DQB, (CUE_ONE << CUE_BITS) + substeps[i]);
+        Psyz_GteLdv0(&vertex);
+        Psyz_GteRtps();
+        const unsigned flag = Psyz_GteReadflg();
+        const unsigned expected = substeps[i] == CUE_ONE ? IR0_SATURATION : 0;
+        if (flag != expected || Psyz_GteDataRead(IR0) != CUE_ONE) {
+            fprintf(stderr, "GTE depth cue at +%u/4096: flags=%08x, expected %08x\n", substeps[i],
+                    flag, expected);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void copy_test_triangle(POLY_F3 *triangle, u_long words[4]) {
     const u8 *payload = (const u8 *)triangle + sizeof(OT_TYPE);
     for (unsigned i = 0; i < 4; ++i) {
@@ -1599,6 +1736,7 @@ int main(void) {
     failures += check_transfer_edges(VRAM_WIDTH - 2, VRAM_HEIGHT - 1);
     failures += check_clear_draw_order();
     failures += check_copy_visibility();
+    failures += check_gte_near_plane();
     failures += check_projection_transport();
     failures += check_subpixel_model_draw();
     failures += check_perspective_model_uv();

@@ -13,6 +13,8 @@ static const unsigned char psx_vert_dxil[] = { @projected_vs_bytes@ };
 
 file(READ "${gte_path}" projection_gte)
 string(REPLACE "\r\n" "\n" projection_gte "${projection_gte}")
+patch_psyz_renderer(projection_gte "if (dq_m < 0 || dq_m > 0x1000000)"
+    "if (dq_m < 0 || (dq_m >> 12) > 0x1000)" "check depth-cue saturation after truncation")
 patch_psyz_renderer(projection_gte "SAT_FLAG(sy, sy, -0x400, 0x3FF, FLAG_SY2_SAT, f);"
     [=[SAT_FLAG(sy, sy, -0x400, 0x3FF, FLAG_SY2_SAT, f);                           \
         vanillabtn_capture_projection(sx, sy, sz, div, ir1, ir2,                   \
