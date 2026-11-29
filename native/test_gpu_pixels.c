@@ -737,7 +737,13 @@ static int check_textured_blend(void) {
     draw_tile(TILE_ORIGIN, TILE_ORIGIN, DST_RED << RGB888_SHIFT, 0, 0, 0);
     DrawOTag((OT_TYPE *)&sprite);
 
-    return check_striped_tile(TILE_ORIGIN, expected, "textured subtraction");
+    int failures = check_striped_tile(TILE_ORIGIN, expected, "textured subtraction");
+    const u16 opaque[TILE_SIZE] = {DST_RED, SRC_RED, PIXEL_MASK_BIT | SRC_RED, PIXEL_MASK_BIT};
+    setSemiTrans(&sprite, 0);
+    draw_tile(TILE_ORIGIN, TILE_ORIGIN, DST_RED << RGB888_SHIFT, 0, 0, 0);
+    DrawOTag((OT_TYPE *)&sprite);
+    failures += check_striped_tile(TILE_ORIGIN, opaque, "opaque black and transparent texels");
+    return failures;
 }
 
 static int check_blend_channel_range(void) {

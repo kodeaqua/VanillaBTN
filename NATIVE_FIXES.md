@@ -143,7 +143,7 @@ on this host and collect separate samples for farm and minigame workloads.
 | [x] P1. Correct texture warping on 3D surfaces | D3D12 interpolates eligible model UVs with reciprocal camera depth. Untagged draws retain affine sampling. | Pixel probes verify a sloping checkerboard before and after a camera pan, including its diagonal and a blended indexed draw. The existing GPU tests cover UV wrap and flipped sprites. |
 | [ ] P1. Diagnose popping and wrong occlusion | Trace near-camera geometry, winding, ordering-table insertion and [primitive clipping](native/gpu_primitives.c). Inspect opaque geometry separately from layered sprites, shadows, and semi-transparent draws whose result depends on submission order. | For each recorded disappearance or overlap, show which draw changed order or was culled. Verify the corrected frame and neighboring frames, including foreground scenery and effects. |
 | [ ] P2. Correct dithering and color conversion | PS1 draw state can apply ordered dithering before RGB555 quantization. Compare the dither-enabled and disabled paths on a flat-to-shaded gradient. Check primitive eligibility, native pixel coordinates, and single application of quantization. | With dithering enabled, the 4×4 pattern has the reference phase and intensity. With it disabled, the same draw has no pattern. Check fades, unshaded sprites, text, and color band boundaries. |
-| [ ] P2. Check blending, masks, and VRAM copies | Compare semi-transparent primitives over known background colors, palette uploads, and framebuffer copies. Follow PsyZ flushes when a draw samples a region written earlier in the frame. | Blend modes and mask-bit writes match reference pixel samples. Opening a menu or transitioning scenes shows the current texture and palette on the first visible frame. |
+| [x] P2. Check blending, masks, and VRAM copies | D3D12 pixel checks cover all four blend equations, mask bits, and same-frame sampling of palette updates and VRAM copies. | Beetle PSX word comparisons, the status-menu palette recovery, and both native rain-to-menu runs passed. |
 
 For the PGXP-style correction, carry projection data from the original geometry
 producers into native draw submission. Verify subpixel XY, perspective UVs, and
@@ -380,10 +380,15 @@ Use small synthetic pixel patterns alongside scene captures.
 - [x] **Color arithmetic.** D3D12 and Beetle PSX matched 294,912 VRAM words for
   raw texture and modulated draws. Modulation covers all 32 texel values and
   256 shades per channel at every dither phase, with dithering on and off.
-- [ ] **Transparency and mask bits.** Use a known background and foreground for each
-  PS1 semi-transparency equation, including odd RGB555 values and repeated overlaps
-  that reveal rounding drift. Check transparent texels, opaque black, and mask
-  write/test separately. Preserve draw order through a weather effect and menu fade.
+- [x] **Transparency and mask bits.** Pixel probes cover all blend modes, repeated
+  overlaps, mask writes and tests, and the distinction between invisible `0x0000`
+  and opaque black `0x8000`. [GPU pixel test](native/test_gpu_pixels.c)
+- The outdoor farm probe seeds rain, opens the status menu, and closes it.
+  Both buffers match the RGB555 subtraction rule across 92 tint and 49 fade
+  passes per build. Forty menu fades changed pixels in frames with rain sprites.
+- Debug and Release matched 134 final-render checkpoints with and without
+  intermediate readbacks. The rain tint resumed on both buffers after closing
+  the menu. Local logs and verifier are under `build/native/rain-fade`.
 - [x] **Palette and framebuffer hazards.** Two same-frame palette updates draw,
   copy, and sample the same VRAM regions in order. D3D12 and Beetle PSX agree on
   64 words including bit 15. The PS1 probe sends GP0(01h) before each upload,
