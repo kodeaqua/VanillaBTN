@@ -3,11 +3,12 @@ set(psyz_platform "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/platform")
 set(psyz_gpu_source "${psyz_platform}/sdl3_gpu.c")
 set(psyz_gpu_common "${psyz_platform}/sdl3_common.h")
 set(psyz_gpu_draw "${psyz_platform}/sdl3_draw.h")
+set(psyz_gpu_api "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/include/libgpu.h")
 set(psyz_upstream_shader "${psyz_platform}/shaders/psx_frag_dxil.h")
 set(psyz_patched_shader "${CMAKE_CURRENT_LIST_DIR}/shaders/psx_frag.dxil")
 set(psyz_gpu_build "${CMAKE_CURRENT_BINARY_DIR}/psyz-win-gpu")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${psyz_gpu_source}" "${psyz_gpu_common}" "${psyz_gpu_draw}"
+    "${psyz_gpu_source}" "${psyz_gpu_common}" "${psyz_gpu_draw}" "${psyz_gpu_api}"
     "${psyz_upstream_shader}" "${psyz_patched_shader}")
 
 function(patch_psyz_renderer source expected replacement description)
@@ -31,6 +32,14 @@ function(patch_psyz_renderer_section source begin end replacement description)
     patch_psyz_renderer(${source} "${section}" "${replacement}" "${description}")
     set(${source} "${${source}}" PARENT_SCOPE)
 endfunction()
+
+# GP0 consumes the word immediately after the last F4 coordinate as a terminator.
+file(READ "${psyz_gpu_api}" gpu_api)
+string(REPLACE "\r\n" "\n" gpu_api "${gpu_api}")
+patch_psyz_renderer(gpu_api "    u_long pad;\n} LINE_F4;" "    u32 pad;\n} LINE_F4;"
+    "the 32-bit flat polyline terminator")
+file(CONFIGURE OUTPUT "${psyz_gpu_build}/libgpu.h" CONTENT "${gpu_api}" @ONLY)
+target_include_directories(psyz BEFORE PUBLIC "$<BUILD_INTERFACE:${psyz_gpu_build}>")
 
 file(READ "${psyz_upstream_shader}" upstream_shader)
 string(REPLACE "\r\n" "\n" upstream_shader "${upstream_shader}")
@@ -75,46 +84,18 @@ patch_psyz_renderer(gpu_source "#include \"shaders/psx_frag_dxil.h\""
 patch_psyz_renderer(gpu_source "#include \"sdl3_common.h\""
     "#include \"vanillabtn_sdl3_common.h\"" "the common header include")
 
-# Extend axis-aligned draws past the larger coordinate to cover both endpoints.
-set(line_vertex [=[                Vertex* q = vertex_cur;
-                unsigned short base = n_vertices;]=])
-set(line_vertex_with_endpoints [=[                if (dy == 0 && ex < 0) {
-                    ++x0;
-                    ex = 0;
-                } else if (dx == 0 && ey < 0) {
-                    ++y0;
-                    ey = 0;
-                }
-
-                Vertex* q = vertex_cur;
-                unsigned short base = n_vertices;]=])
-patch_psyz_renderer(gpu_source "${line_vertex}" "${line_vertex_with_endpoints}"
-    "axis-aligned line endpoints")
-
-# Reject lines beyond the PS1 span before expanding them into geometry.
-set(line_axis [=[                if ((dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy)) {]=])
-set(bounded_line_axis [=[                enum { MAX_LINE_WIDTH = 1023, MAX_LINE_HEIGHT = 511 };
-                const int width = abs(dx);
-                const int height = abs(dy);
-                if (width > MAX_LINE_WIDTH || height > MAX_LINE_HEIGHT) {
-                    continue;
-                }
-                if (width >= height) {]=])
-patch_psyz_renderer(gpu_source "${line_axis}" "${bounded_line_axis}" "line size limits")
-
-# A one-pixel line uses the first endpoint's color.
-set(line_end_color [=[                q[1].r = cr[s + 1];
-                q[1].g = cg[s + 1];
-                q[1].b = cb[s + 1];
-                q[1].a = ca[s + 1];
-                q[2].r = cr[s + 1];
-                q[2].g = cg[s + 1];
-                q[2].b = cb[s + 1];
-                q[2].a = ca[s + 1];]=])
-string(REPLACE "[s + 1]" "[end_color]" point_line_color "${line_end_color}")
-patch_psyz_renderer(gpu_source "${line_end_color}"
-    "                const int end_color = (dx != 0 || dy != 0) ? s + 1 : s;\n${point_line_color}"
-    "one-pixel line colors")
+# Resolve line positions and colors on the PS1 pixel grid before GPU submission.
+patch_psyz_renderer(gpu_source "int Draw_PushPrim(u_long* packets, int max_len) {"
+    "#include \"psyz_gpu_line.h\"\n\nint Draw_PushPrim(u_long* packets, int max_len) {"
+    "PS1 line helpers")
+patch_psyz_renderer(gpu_source "    bool isLine = (code & 0x40) && !(code & 0x20);"
+    [=[    if ((code & 0x60) == 0x40) {
+        return PushPsxLine(packets, max_len, code);
+    }]=] "PS1 line commands")
+patch_psyz_renderer(gpu_source "bool isShadeTex = !((code & 1) && isTextured && !isLine);"
+    "bool isShadeTex = !((code & 1) && isTextured);" "texture shading after line dispatch")
+patch_psyz_renderer_section(gpu_source "    } else if (isLine) {" "    } else if (isTile) {"
+    "" "quad approximation for lines")
 
 # Polygon TPage updates the page, blend mode and depth without changing dither.
 set(polygon_tpage [=[                tpage = cur_tpage | TPAGE_NOTEXTURE;
