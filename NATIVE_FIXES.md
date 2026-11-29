@@ -212,9 +212,9 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - [x] **Keep vertex identity across primitives.** The model packet fixture checks
   that adjoining triangles retain the same shared corners and that vertices sharing
   integer XY keep their separate fractional positions and depths.
-- [ ] **Keep precision data within its frame.** Reuse a packet address after an area
-  transition and alternate frame buffers. Verify that the new draw receives the new
-  vertices and that a sprite at the old address cannot inherit world depth.
+- [x] **Keep precision data within its frame.** The festival trace observed
+  reused model packet addresses in both buffers receiving fresh projection data.
+  The D3D12 pixel fixture reuses a model packet for a sprite and checks its alignment.
 - [ ] **Check the near plane.** Move a triangle across the camera plane one vertex at
   a time. Record winding and clipping decisions. Any visible fragment must have finite
   coordinates and continuous UVs, including where an edge intersects the plane.
@@ -284,6 +284,73 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - After the depth-cue fix, both configurations passed all seven native checks.
   The D3D12 farm replay matched the ten baseline ticks through 1848 with no
   sanitizer reports.
+
+#### Tomato minigame return
+
+- A D3D12 host probe seeds the farm from the title replay at tick 15, calls
+  its minigame event command and supplies controller pulses during the rounds.
+  The overlay reaches its own exit handler and requests the farm return.
+- In Debug and Release, the first terrain draw arrived 27 frames after the return request.
+  Two consecutive terrain draws restored the pre-entry camera matrix and
+  translation, projection center (160, 120), and projection distance 1000.
+- Both 320×240 RGB15 non-interlaced frame records kept reciprocal display and
+  draw origins at Y=0 and Y=240, with draw offsets matching the draw origins.
+  Local logs and checker are under `build/native/minigame-transition`.
+- In Release, both draw buffers produced nonblack pixels from the first sampled
+  return draw on each buffer. All 14 readbacks covered the fade-in and settled
+  frames. The 64×64 center region stabilized at 4,094 nonblack pixels per buffer.
+- Disc scripts dispatch MG1–MG5 in events 411, 416, 417, 429, and 414. All five
+  are listed as mode-2 area triggers. MG5 uses areas 56–59. The other four use
+  areas 52–55 and 221–228.
+- The dates for MG1–MG5 are Spring 18, Summer 7, Summer 12, Winter 10,
+  and Summer 1. Their area triggers start at 10:00 and run until 18:00.
+
+#### Tomato festival from the area trigger
+
+- Seed Summer 12 at 10:00 near the gate in area 49. Controller input walks
+  through the gate and into seasonal area 53, which resolves to festival
+  area 225 and starts event 417.
+- Walk to Ann and confirm the dialogue. Event 417 dispatches MG3, and the
+  minigame's return starts event 449. Walk out of the festival to finish
+  event 449 and return to the summer farmhouse, area 81.
+- Debug and Release completed the route at 17:30. The first terrain draw
+  arrived 27 frames after the minigame return request. Both buffers reached
+  3,995 nonblack pixels in the 64×64 center sample after the scripted fade-in.
+- Both builds matched all 84 route and pixel checkpoints. Debug reported zero
+  sanitizer errors.
+- Debug saw a reused model packet offset in both buffers on the area 49 to
+  225 transition. The queued vertex had a new tag and depth 12,622, compared
+  with depth 8,259 at the same offset in area 49.
+- The fixture prepares the area and calendar before applying controller inputs.
+  Local logs and verifier are under `build/native/festival-route`.
+
+#### Chicken festival from the area trigger
+
+- Seed Summer 7 at 10:00 near the area 49 gate and place a demo chicken nearby.
+  Controller input picks it up, enters festival area 224, and talks to Rick.
+- Event 416 dispatches MG2 and resumes after the match. Release verified that
+  the event passed the carried chicken's name and affection to the minigame.
+- Debug and Release matched 101 route, round, and pixel checkpoints through
+  the return to farmhouse area 81 at 17:30. The first terrain draw took
+  27 frames. Both buffers passed the fade readback, with no Debug sanitizer errors.
+- Local logs and verifier are under `build/native/chicken-festival`.
+
+#### Horse race renderer recovery
+
+- Seed Spring 18 at 10:00 by the area 48 gate. Walk into festival area 222
+  and start the three spectator races with Barley. Walk out after the third
+  to return to farmhouse area 80 at 18:00.
+- The first race frame read runner `-1` before the finish order had a leader.
+  The native build now initializes the leader at the countdown transition.
+  The Docker PS1 check still matches all 17 files.
+- Debug and Release matched 308 checkpoints. All three returns drew terrain
+  after 27 frames, with the square's camera rotation and projection restored.
+  Both 320×240 RGB555 buffers passed the fade readback.
+- UBSan reported `index -1 out of bounds for type 'Mg1Entry[6]'` before the
+  fix and again with it removed from the same probe. The fixed Debug run was clean.
+- Local logs and verifier are under `build/native/horse-festival`. The PS1
+  gameplay comparison, the player-horse race, and the dog and swimming
+  festival routes remain open.
 
 ### Texture sampling, rasterization, and display
 

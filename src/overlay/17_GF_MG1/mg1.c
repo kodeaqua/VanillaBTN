@@ -556,6 +556,10 @@ static void mg1_start_race(void) {
         menu_begin_close();
         mg1_state.soundVoice = sound_play(0x38);
         mg1_entries_sprite_mode0();
+#ifdef __psyz
+        /* The first race frame reads the leader before the first order update. */
+        mg1_state.order[0] = 0;
+#endif
         mg1_state.step = 7;
         mg1_state.finishTimer = MG1_NOT_FINISHED;
         mg1_draw_timer(MG1_TIMER_RESET);
