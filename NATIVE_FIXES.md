@@ -323,7 +323,18 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   with depth 8,259 at the same offset in area 49.
 - The fixture prepares the area and calendar before applying controller inputs.
   Local logs and verifier are under `build/native/festival-route`.
-  The PS1 comparison and four other full festival routes remain open.
+
+#### Chicken festival from the area trigger
+
+- Seed Summer 7 at 10:00 near the area 49 gate and place a demo chicken nearby.
+  Controller input picks it up, enters festival area 224, and talks to Rick.
+- Event 416 dispatches MG2 and resumes after the match. Release verified that
+  the event passed the carried chicken's name and affection to the minigame.
+- Debug and Release matched 101 route, round, and pixel checkpoints through
+  the return to farmhouse area 81 at 17:30. The first terrain draw took
+  27 frames. Both buffers passed the fade readback, with no Debug sanitizer errors.
+- Local logs and verifier are under `build/native/chicken-festival`. The PS1
+  festival comparison and the horse, dog, and swimming routes remain open.
 
 ### Texture sampling, rasterization, and display
 
