@@ -1142,6 +1142,59 @@ static int check_subpixel_model_draw(void) {
     return failures;
 }
 
+static int check_integer_quad_seams(void) {
+    enum {
+        ADDITIVE_PAGE = 1 << 5,
+        RED = 8,
+        GREEN = 3,
+        NEAR_HEIGHT = TILE_SIZE * 2,
+        JOINT_HEIGHT = TILE_SIZE,
+        FAR_HEIGHT = TILE_SIZE / 2,
+        FAR_X = TILE_ORIGIN + TILE_SIZE + 1,
+    };
+    /* Integer PS1 coordinates produce the same coverage on every row in Beetle PSX. */
+    static const unsigned coverage[] = {0x1f, 0x0f, 0x07};
+    const u16 background = rgb555(0, GREEN, 0);
+    for (int additive = 0; additive <= 1; ++additive) {
+        const u16 drawn = rgb555(RED, additive ? GREEN : 0, 0);
+        for (int pan = 0; pan < (int)(sizeof(coverage) / sizeof(coverage[0])); ++pan) {
+            const int x = TILE_ORIGIN + pan;
+            const int y = TILE_ORIGIN;
+            const int joint = TILE_ORIGIN + TILE_SIZE + pan / 2;
+            POLY_F4 quads[2] = {0};
+            for (int i = 0; i < 2; ++i) {
+                SetPolyF4(&quads[i]);
+                setRGB0(&quads[i], RED << RGB888_SHIFT, 0, 0);
+                setSemiTrans(&quads[i], additive);
+                termPrim(&quads[i]);
+            }
+            setXY4(&quads[0], x, y, joint, y, x, y + NEAR_HEIGHT, joint, y + JOINT_HEIGHT);
+            setXY4(&quads[1], joint, y, FAR_X, y, joint, y + JOINT_HEIGHT, FAR_X, y + FAR_HEIGHT);
+            catPrim(&quads[0], &quads[1]);
+            RECT dest = {x, y, 2 * TILE_SIZE, TILE_SIZE};
+            ClearImage(&dest, 0, GREEN << RGB888_SHIFT, 0);
+            select_draw_mode(ADDITIVE_PAGE, 0);
+            DrawOTag((OT_TYPE *)quads);
+
+            for (int tile = 0; tile < dest.w; tile += TILE_SIZE) {
+                u16 pixels[TILE_PIXELS];
+                read_tile(x + tile, y, pixels);
+                for (int i = 0; i < TILE_PIXELS; ++i) {
+                    const int column = tile + i % TILE_SIZE;
+                    const u16 expected = (coverage[pan] & (1u << column)) ? drawn : background;
+                    if (pixels[i] != expected) {
+                        fprintf(stderr, "integer quad seam pan=%d additive=%d at (%d,%d): "
+                                        "got %04x, expected %04x\n",
+                                pan, additive, column, i / TILE_SIZE, pixels[i], expected);
+                        return 1;
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 static int check_perspective_model_uv(void) {
     enum {
         PAGE_X = 448,
@@ -1154,77 +1207,94 @@ static int check_perspective_model_uv(void) {
         TEX_W = 16,
         TEX_H = 8,
         NEAR_UNITS_PER_PIXEL = 4,
+        QUADS = 2,
+        ATLAS_W = QUADS * TEX_W,
+        READ_WIDTH = QUADS * TILE_SIZE,
+        READ_PIXELS = READ_WIDTH * TILE_SIZE,
+        CAMERA_POSITIONS = 3,
     };
     u16 texels[TEXTURE_PAGE_SIZE] = {0};
     for (int y = 0; y < TEX_H; ++y) {
-        for (int x = 0; x < TEX_W; ++x) {
-            texels[y * TEX_W + x] =
-                PIXEL_MASK_BIT | rgb555(x + 1, y + 1, ((x ^ y) & 1) * COLOR_MAX);
+        for (int x = 0; x < ATLAS_W; ++x) {
+            texels[y * ATLAS_W + x] =
+                PIXEL_MASK_BIT | rgb555(1 + x % TEX_W, y + 1, ((x ^ y) & 1) * COLOR_MAX);
         }
     }
     u_long upload[TEXTURE_PAGE_SIZE * sizeof(u16) / sizeof(u_long)];
     memcpy(upload, texels, sizeof(texels));
-    RECT texture = {PAGE_X, PAGE_Y, TEX_W, TEX_H};
+    RECT texture = {PAGE_X, PAGE_Y, ATLAS_W, TEX_H};
     LoadImage(&texture, upload);
     RECT clut = {CLUT_X, PAGE_Y, TEXTURE_PAGE_SIZE, 1};
     LoadImage(&clut, upload);
 
     enum { INDEX_BITS = 8, INDICES_PER_WORD = 2 };
-    u16 indices[TEX_W * TEX_H / INDICES_PER_WORD];
-    for (int i = 0; i < TEX_W * TEX_H; i += INDICES_PER_WORD) {
+    u16 indices[ATLAS_W * TEX_H / INDICES_PER_WORD];
+    for (int i = 0; i < ATLAS_W * TEX_H; i += INDICES_PER_WORD) {
         indices[i / INDICES_PER_WORD] = i | ((i + 1) << INDEX_BITS);
     }
     memcpy(upload, indices, sizeof(indices));
-    RECT indexed = {INDEXED_PAGE_X, PAGE_Y, TEX_W / INDICES_PER_WORD, TEX_H};
+    RECT indexed = {INDEXED_PAGE_X, PAGE_Y, ATLAS_W / INDICES_PER_WORD, TEX_H};
     LoadImage(&indexed, upload);
 
     enum { RIGHT = TILE_SIZE * NEAR_UNITS_PER_PIXEL * 2, BOTTOM = TEX_H * NEAR_UNITS_PER_PIXEL };
-    SVECTOR points[] = {
-        {0, 0, NEAR_Z, 0}, {RIGHT, 0, FAR_Z, 0}, {0, BOTTOM, NEAR_Z, 0}, {RIGHT, BOTTOM, FAR_Z, 0}};
-    for (int sample = 0; sample < 3; ++sample) {
-        const int pan = sample != 0;
-        const bool blend_indexed = sample == 2;
-        POLY_FT4 quad = {0};
-        SetPolyFT4(&quad);
-        setShadeTex(&quad, 1);
-        setSemiTrans(&quad, blend_indexed);
-        if (blend_indexed) {
-            setTPage(&quad, INDEXED_8_BIT_TEXTURE, ADDITIVE, INDEXED_PAGE_X, PAGE_Y);
-            setClut(&quad, CLUT_X, PAGE_Y);
-        } else {
-            setTPage(&quad, DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y);
-        }
-        setUV4(&quad, 0, 0, TEX_W, 0, 0, TEX_H, TEX_W, TEX_H);
-        termPrim(&quad);
-
+    SVECTOR columns[][2] = {
+        {{0, 0, NEAR_Z, 0}, {0, BOTTOM, NEAR_Z, 0}},
+        {{RIGHT, 0, FAR_Z, 0}, {RIGHT, BOTTOM, FAR_Z, 0}},
+        {{RIGHT * 2, 0, FAR_Z + NEAR_Z, 0}, {RIGHT * 2, BOTTOM, FAR_Z + NEAR_Z, 0}},
+    };
+    for (int sample = 0; sample < 2 * CAMERA_POSITIONS; ++sample) {
+        const int pan = sample % CAMERA_POSITIONS;
+        const bool blend_indexed = sample >= CAMERA_POSITIONS;
         set_test_projection();
         MATRIX view = {.t = {pan * NEAR_UNITS_PER_PIXEL, 0, 0}};
         SetTransMatrix(&view);
-        Psyz_GteLdv3(&points[0], &points[1], &points[2]);
-        Psyz_GteRtpt();
-        Psyz_GteStsxy3Ft4(&quad);
-        Psyz_GteLdv0(&points[3]);
-        Psyz_GteRtps();
-        u32 last_xy;
-        Psyz_GteStsxy(&last_xy);
-        quad.x3 = (s16)last_xy;
-        quad.y3 = (s16)(last_xy >> 16);
-        vanillabtn_tag_projected_model((OT_TYPE *)&quad);
-
-        RECT dest = {TILE_ORIGIN + pan, TILE_ORIGIN, TILE_SIZE, TILE_SIZE};
+        POLY_FT4 quads[QUADS] = {0};
+        for (int i = 0; i < QUADS; ++i) {
+            POLY_FT4 *quad = &quads[i];
+            SetPolyFT4(quad);
+            setShadeTex(quad, 1);
+            setSemiTrans(quad, blend_indexed);
+            if (blend_indexed) {
+                setTPage(quad, INDEXED_8_BIT_TEXTURE, ADDITIVE, INDEXED_PAGE_X, PAGE_Y);
+                setClut(quad, CLUT_X, PAGE_Y);
+            } else {
+                setTPage(quad, DIRECT_COLOR_TEXTURE, 0, PAGE_X, PAGE_Y);
+            }
+            const int u0 = i * TEX_W;
+            const int u1 = u0 + TEX_W;
+            setUV4(quad, u0, 0, u1, 0, u0, TEX_H, u1, TEX_H);
+            termPrim(quad);
+            Psyz_GteLdv3(&columns[i][0], &columns[i + 1][0], &columns[i][1]);
+            Psyz_GteRtpt();
+            Psyz_GteStsxy3Ft4(quad);
+            Psyz_GteLdv0(&columns[i + 1][1]);
+            Psyz_GteRtps();
+            u32 last_xy;
+            Psyz_GteStsxy(&last_xy);
+            quad->x3 = (s16)last_xy;
+            quad->y3 = (s16)(last_xy >> 16);
+            vanillabtn_tag_projected_model((OT_TYPE *)quad);
+        }
+        catPrim(&quads[0], &quads[1]);
+        RECT dest = {TILE_ORIGIN + pan, TILE_ORIGIN, READ_WIDTH, TILE_SIZE};
         ClearImage(&dest, 0, 0, 0);
         select_draw_mode(0, 0);
-        DrawOTag((OT_TYPE *)&quad);
-        u16 pixels[TILE_PIXELS];
-        read_tile(dest.x, dest.y, pixels);
-        /* At twice the depth, the far corners move half as far during the pan. */
+        DrawOTag((OT_TYPE *)quads);
+        u_long readback[READ_PIXELS * sizeof(u16) / sizeof(u_long)];
+        StoreImage(&dest, readback);
+        DrawSync(0);
+        u16 pixels[READ_PIXELS];
+        memcpy(pixels, readback, sizeof(pixels));
+        /* Invert projection on the plane so both quads share the same UV mapping. */
         const int span = TILE_SIZE * 2 - pan;
         for (int y = 0; y < TILE_SIZE; ++y) {
-            for (int x = 0; x < TILE_SIZE; ++x) {
-                const int u = TEX_W * x / (span - x);
-                const int v = span * y / (span - x);
-                const u16 actual = pixels[y * TILE_SIZE + x];
-                const u16 expected = texels[v * TEX_W + u];
+            for (int x = 0; x < READ_WIDTH; ++x) {
+                const int denominator = span - x;
+                u16 expected = 0;
+                if (TEX_W * x < ATLAS_W * denominator && span * y < TEX_H * denominator) {
+                    expected = texels[(span * y / denominator) * ATLAS_W + TEX_W * x / denominator];
+                }
+                const u16 actual = pixels[y * READ_WIDTH + x];
                 if (actual != expected) {
                     fprintf(stderr,
                             "model UV pan=%d indexed=%d at (%d,%d): got %04x, expected %04x\n", pan,
@@ -1739,6 +1809,7 @@ int main(void) {
     failures += check_gte_near_plane();
     failures += check_projection_transport();
     failures += check_subpixel_model_draw();
+    failures += check_integer_quad_seams();
     failures += check_perspective_model_uv();
     failures += check_clut_visibility();
     failures += check_textured_polygon_dither();

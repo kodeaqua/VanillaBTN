@@ -358,9 +358,10 @@ Trace producers in [anim.c](src/main/graphics/anim.c), [texture_pack.c](src/main
 [clut.c](src/main/graphics/clut.c), and [screen_fade.c](src/main/graphics/screen_fade.c).
 Use small synthetic pixel patterns alongside scene captures.
 
-- [ ] **Quad diagonal and seams.** Put a checkerboard on an oblique quad and pan past
-  it. Inspect the diagonal and its shared edge with the next tile for a discontinuity,
-  a missing pixel, or a pixel blended twice. Compare opaque and translucent draws.
+- [x] **Quad diagonal and seams.** The D3D12 pixel test samples two adjacent oblique
+  checkerboard quads at three camera positions. All 192 RGB555 words match the
+  calculated perspective result across the diagonals and the shared edge.
+  Opaque and additive integer-coordinate draws also match 192 Beetle PSX words.
 - [x] **Texture page and palette addressing.** D3D12 readbacks verify 4-bit nibbles,
   8-bit bytes, and direct-color texels at UV and VRAM edges. Indexed readbacks
   include a CLUT at the right edge and an 8-bit CLUT that wraps.
