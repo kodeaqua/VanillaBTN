@@ -253,6 +253,11 @@ s32 pda_sample_run(void)
     db[1].draw.b0 = 120;
     SetDispMask(1);
     VSync(0);
+#ifdef __psyz
+    /* Start drawing at the origin the first sample frame will display. */
+    cdb = &db[0];
+    PutDrawEnv(&cdb->draw);
+#endif
     while (pda_sample_done == 0) {
         cdb = (cdb == &db[0]) ? &db[1] : &db[0];
         pad_poll_ports();
@@ -260,8 +265,13 @@ s32 pda_sample_run(void)
         pda_menu_draw();
         FntFlush(-1);
         DrawSync(0);
+#ifndef __psyz
         VSync(0);
+#endif
         PutDispEnv(&cdb->disp);
+#ifdef __psyz
+        VSync(0);
+#endif
         PutDrawEnv(&cdb->draw);
     }
     main_request_scene(SCENE_DEBUG);

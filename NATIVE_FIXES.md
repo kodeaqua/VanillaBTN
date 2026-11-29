@@ -25,7 +25,7 @@ interlace where a game route or reachable command stream shows a dependency.
 | Projection | Native D3D12 model draws carry fractional XY and per-vertex depth from the GTE. The shaders apply XY at 1/256-pixel precision and correct model UVs for perspective. [Model producer](src/main/geometry/model.c), [shader patches](native/shaders/README.md) | Compare camera motion across gameplay transitions and check model edges near the camera plane. |
 | Dithering and color | The game enables dithering in its draw environments. The SDL3 GPU path tags eligible primitives and applies a 4×4 matrix in the fragment shader. [Draw environments](src/main/main.c), [PsyZ fragment shader](https://github.com/Xeeynamo/psyz/blob/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/psyz/src/platform/shaders/psx.frag.glsl) | Verify the matrix phase, primitive eligibility, and quantization in the Windows build. Look for a difference before changing the existing dither path. |
 | Mask bits | D3D12 applies GP0(E6h) to primitive writes, uploads and VRAM copies. The fragment shader carries the actual VRAM bit 15. [GPU draw and transfer code](native/psyz_gpu_blend.h) | Check mask-sensitive effects and transfers when expanding the gameplay routes. |
-| Display modes | The game sets 320×240 and 640×480 display environments. The backend has a separate RGB24 path and ignores the interlace flag. [Display environments](src/main/graphics/screen_fade.c), [SDL3 GPU backend](https://github.com/Xeeynamo/psyz/blob/00fb42e6f49c146ad760a1f605b15d2a4ec598f0/psyz/src/platform/sdl3_gpu.c) | Record the mode bits the game actually requests. Schedule an interlace or RGB24 fix if a used mode produces a visible mismatch. |
+| Display modes | Normal scenes use 320×240 and PDA Sample uses 640×240. Both use RGB555 with interlace disabled. The 640×480 paths are unused pan and stepped-fade helpers. [Display environments](src/main/graphics/screen_fade.c), [PDA Sample](src/overlay/10_PdaSamp/pdasamp.c) | Verify buffer origins, clears, and the first visible frame when entering and leaving the wider mode. Check RGB24 or interlace if a reachable route requests it. |
 | Primitive limits | VanillaBTN already tests the PS1 triangle size limits before handing a packet to PsyZ. A quad with one rejected half can be submitted via a temporary packet. [Packet filter](native/gpu_primitives.c), [Existing tests](native/test_gpu_primitives.c) | Verify both halves independently. Carry precise vertices through any packet copy or remap, including a partially rejected quad. |
 
 ## 2. Capture a baseline
@@ -397,9 +397,14 @@ Use small synthetic pixel patterns alongside scene captures.
 - Every sampled glyph pixel matched nearest-neighbor scaling of the 320×240
   baseline. All pixels outside the viewport were black, including after changing
   the letterbox axis. Local captures and verifier are under `build/native/present-resize`.
-- [ ] **Display and draw buffer handoff.** Trace display origin, draw offset, clears,
-  and the first shown frame when changing display environments. Check for stale VRAM,
-  a one-frame flash, or a wrong field/stride where the game requests such a mode.
+- [x] **Display and draw buffer handoff.** The Debug menu's PDA Sample route
+  alternates the 640×240 display origins between Y=0 and Y=240. The native build
+  finishes drawing the first wide frame before selecting it for presentation.
+- Before the fix the first wide frame showed stale white pixels. After the fix
+  its 1,228,800 presented pixels matched the next and settled frames in both
+  builds. Returning to 320×240 cleared the sample and restored the Debug background.
+- Local captures and verifier are under `build/native/display-handoff`.
+  The PS1 build matched all 17 files.
 - [ ] **Line and transfer edges.** Compare one-pixel line endpoints and joins, odd-width
   uploads, and overlapping copies at the VRAM edges used by the game. Compare destination
   words as well as the rendered frame, including after the next draw samples the copy.
