@@ -384,9 +384,13 @@ Use small synthetic pixel patterns alongside scene captures.
   PS1 semi-transparency equation, including odd RGB555 values and repeated overlaps
   that reveal rounding drift. Check transparent texels, opaque black, and mask
   write/test separately. Preserve draw order through a weather effect and menu fade.
-- [ ] **Palette and framebuffer hazards.** Change a palette, draw with it, copy a VRAM
-  rectangle, then sample the result in the same frame. Compare first-use pixels,
-  including after a menu closes. Keep the ordering of dependent copies and draws.
+- [x] **Palette and framebuffer hazards.** Two same-frame palette updates draw,
+  copy, and sample the same VRAM regions in order. D3D12 and Beetle PSX agree on
+  64 words including bit 15. The PS1 probe sends GP0(01h) before each upload,
+  as the SDK's `LoadImage` does. [PS1 cache command](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/#clear-cache)
+- Closing the farm status menu restored terrain on the next frame of the fade-in.
+  Debug and Release matched 64 checkpoints. The first settled frame on each buffer
+  matched all 4,096 center pixels sampled before opening the menu.
 - [ ] **Presentation and pixel aspect.** Open a diary or dialogue at several window
   sizes. Check viewport centering, original 4:3 presentation, stable glyph baselines,
   and the absence of stale edge pixels after a resize.

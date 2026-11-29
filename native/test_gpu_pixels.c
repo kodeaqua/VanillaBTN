@@ -836,31 +836,51 @@ static int check_clut_visibility(void) {
     enum {
         TEXTURE_X = 128,
         TEXTURE_Y = 256,
+        COPY_X = 64,
         CLUT_X = 512,
         CLUT_COLORS = 16,
         CLUT_INDEX = 1,
         INDEXED_TEXELS = 0x1111,
+        UPDATED_X = TILE_ORIGIN + TILE_SIZE,
+        FIRST_COPY_X = UPDATED_X + TILE_SIZE,
+        SECOND_COPY_X = FIRST_COPY_X + TILE_SIZE,
     };
     RECT texture = {TEXTURE_X, TEXTURE_Y, 1, TILE_SIZE};
     RECT clut = {CLUT_X, TEXTURE_Y, CLUT_COLORS, 1};
+    RECT rendered_tile = {UPDATED_X, TILE_ORIGIN, TILE_SIZE, TILE_SIZE};
     const u16 indices[TILE_SIZE] = {INDEXED_TEXELS, INDEXED_TEXELS, INDEXED_TEXELS, INDEXED_TEXELS};
+    const u16 updated_colors[] = {PIXEL_MASK_BIT | rgb555(0, COLOR_MAX, 0),
+                                  rgb555(0, 0, COLOR_MAX)};
+    const int indexed_page = getTPage(INDEXED_TEXTURE, 0, TEXTURE_X, TEXTURE_Y);
+    const int copy_page = getTPage(DIRECT_COLOR_TEXTURE, 0, COPY_X, TEXTURE_Y);
+    const int palette_id = getClut(CLUT_X, TEXTURE_Y);
     u_long texture_data[TILE_SIZE * sizeof(u16) / sizeof(u_long)];
     u16 palette[CLUT_COLORS] = {[CLUT_INDEX] = COLOR_MAX};
     u_long palette_data[CLUT_COLORS * sizeof(u16) / sizeof(u_long)];
     memcpy(texture_data, indices, sizeof(indices));
     memcpy(palette_data, palette, sizeof(palette));
+    select_mask(0);
     LoadImage(&texture, texture_data);
     LoadImage(&clut, palette_data);
-    select_draw_mode(getTPage(INDEXED_TEXTURE, 0, TEXTURE_X, TEXTURE_Y), 0);
-    sample_texture(TILE_ORIGIN, getClut(CLUT_X, TEXTURE_Y), 0, 0);
+    select_draw_mode(indexed_page, 0);
+    sample_texture(TILE_ORIGIN, palette_id, 0, 0);
 
-    const unsigned new_color = rgb555(0, COLOR_MAX, 0);
-    palette[CLUT_INDEX] = (u16)new_color;
-    memcpy(palette_data, palette, sizeof(palette));
-    LoadImage(&clut, palette_data);
-    sample_texture(TILE_ORIGIN + TILE_SIZE, getClut(CLUT_X, TEXTURE_Y), 0, 0);
-    int failures = check_texture(TILE_ORIGIN, COLOR_MAX, "original CLUT");
-    failures += check_texture(TILE_ORIGIN + TILE_SIZE, new_color, "updated CLUT");
+    /* Reuse both VRAM regions to detect a stale palette or a stale copied tile. */
+    for (unsigned i = 0; i < sizeof(updated_colors) / sizeof(updated_colors[0]); ++i) {
+        palette[CLUT_INDEX] = updated_colors[i];
+        memcpy(palette_data, palette, sizeof(palette));
+        LoadImage(&clut, palette_data);
+        select_draw_mode(indexed_page, 0);
+        sample_texture(UPDATED_X, palette_id, 0, 0);
+        MoveImage(&rendered_tile, COPY_X, TEXTURE_Y);
+        select_draw_mode(copy_page, 0);
+        sample_texture(FIRST_COPY_X + i * TILE_SIZE, 0, 0, 0);
+    }
+    const unsigned word_mask = COLOR_MASK | PIXEL_MASK_BIT;
+    int failures = check_uniform_tile(TILE_ORIGIN, COLOR_MAX, word_mask, "original CLUT");
+    failures += check_uniform_tile(UPDATED_X, updated_colors[1], word_mask, "updated CLUT");
+    failures += check_uniform_tile(FIRST_COPY_X, updated_colors[0], word_mask, "first CLUT copy");
+    failures += check_uniform_tile(SECOND_COPY_X, updated_colors[1], word_mask, "second CLUT copy");
     return failures;
 }
 
