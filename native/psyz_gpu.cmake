@@ -118,6 +118,41 @@ set(clear_image [=[    r = To15BitChannel(r);
 patch_psyz_renderer(gpu_source "${clear_image}" "    Draw_FlushBuffer();\n${clear_image}"
     "VRAM fill order")
 
+patch_psyz_renderer_section(gpu_source "static void UpdateScissor() {"
+    "unsigned Psyz_VideoGetInternalResolution(void)"
+    [=[static void UpdateScissor(void) {
+    if (!sdl3_window || !InitPlatform()) {
+        return;
+    }
+    Draw_FlushBuffer();
+    scissor_rect = (SDL_Rect){
+        draw_area_start.x, draw_area_start.y,
+        SDL_max(0, draw_area_end.x - draw_area_start.x + 1),
+        SDL_max(0, draw_area_end.y - draw_area_start.y + 1),
+    };
+}
+
+]=] "inclusive draw area and empty rectangles")
+patch_psyz_renderer(gpu_source [=[    draw_area_start.x = x;
+    draw_area_start.y = y;
+}]=] [=[    draw_area_start.x = x;
+    draw_area_start.y = y;
+    UpdateScissor();
+}]=] "apply either draw area register before the next primitive")
+patch_psyz_renderer(gpu_source "    x = x % VRAM_W;\n    y = y % VRAM_H;\n"
+    "" "preserve signed draw offsets")
+patch_psyz_renderer(gpu_source [=[void Draw_FlushBuffer(void) {
+    if (n_vertices == 0) {
+        return;
+    }]=] [=[void Draw_FlushBuffer(void) {
+    if (n_vertices == 0) {
+        return;
+    }
+    if (scissor_rect.w == 0 || scissor_rect.h == 0) {
+        Draw_ResetBuffer();
+        return;
+    }]=] "discard draws within an empty draw area")
+
 # The fragment shader writes the final RGB555 color with fixed-function blending disabled.
 file(READ "${psyz_gpu_draw}" gpu_draw)
 string(REPLACE "\r\n" "\n" gpu_draw "${gpu_draw}")

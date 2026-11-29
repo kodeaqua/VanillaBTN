@@ -1249,6 +1249,87 @@ static int check_indexed_page_and_palette_edges(void) {
     return failures;
 }
 
+static void set_area_start(int x, int y) { draw_gp0(0xe3000000u | x | (y << 10)); }
+
+static void set_area_end(int x, int y) { draw_gp0(0xe4000000u | x | (y << 10)); }
+
+static int check_draw_area_registers(void) {
+    enum { START = TILE_ORIGIN + 1, END = TILE_ORIGIN + 2, CORNER = TILE_ORIGIN + 3 };
+    const int o = TILE_ORIGIN;
+    RECT region = {o, o, TILE_SIZE, TILE_SIZE};
+    ClearImage(&region, 0, 0, 0);
+    select_draw_mode(0, 0);
+
+    set_area_start(START, START);
+    set_area_end(END, END);
+    draw_tile(o, o, RGB888_MAX, 0, 0, 0);
+    set_area_start(END, END);
+    draw_tile(o, o, 0, RGB888_MAX, 0, 0);
+    set_area_start(CORNER, CORNER);
+    draw_tile(o, o, RGB888_MAX, RGB888_MAX, RGB888_MAX, 0);
+    set_area_end(CORNER, CORNER);
+    draw_tile(o, o, 0, 0, RGB888_MAX, 0);
+    set_area_end(END, END);
+    draw_tile(o, o, RGB888_MAX, RGB888_MAX, RGB888_MAX, 0);
+    set_area_start(0, 0);
+    set_area_end(DRAW_SIZE - 1, DRAW_SIZE - 1);
+    u16 pixels[TILE_PIXELS];
+    read_tile(o, o, pixels);
+    const u16 expected[TILE_PIXELS] = {
+        [5] = COLOR_MAX,       [6] = COLOR_MAX,        [9] = COLOR_MAX,
+        [10] = COLOR_MAX << 5, [15] = COLOR_MAX << 10,
+    };
+    for (int i = 0; i < TILE_PIXELS; ++i) {
+        if (pixels[i] != expected[i]) {
+            fprintf(stderr, "draw area command order at word %d: got %04x, expected %04x\n", i,
+                    pixels[i], expected[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int check_signed_draw_offsets(void) {
+    enum { OFFSET_X = 7, OFFSET_Y = 600, COORD_MASK = 0x7ff, DISPLAY_HEIGHT = 240 };
+    int failures = 0;
+    for (int frame = 0; frame < 2; ++frame) {
+        const int o = TILE_ORIGIN, origin_y = frame * DRAW_SIZE, y = origin_y + o;
+        DISPENV display;
+        SetDefDispEnv(&display, 0, origin_y, DRAW_SIZE, DISPLAY_HEIGHT);
+        PutDispEnv(&display);
+        RECT region = {o, y, TILE_SIZE, TILE_SIZE};
+        ClearImage(&region, 0, 0, 0);
+        const int dy = frame ? OFFSET_Y : -OFFSET_Y;
+        set_area_start(0, origin_y);
+        set_area_end(DRAW_SIZE - 1, origin_y + DRAW_SIZE - 1);
+        draw_gp0(0xe5000000u | OFFSET_X | ((dy & COORD_MASK) << 11));
+        draw_tile(o - OFFSET_X, y - dy, RGB888_MAX, 0, 0, 0);
+        TILE tile = {0};
+        SetTile(&tile);
+        setXY0(&tile, o - OFFSET_X + TILE_SIZE / 2, y - dy);
+        setWH(&tile, TILE_SIZE / 2, TILE_SIZE);
+        setRGB0(&tile, 0, RGB888_MAX, 0);
+        termPrim(&tile);
+        DrawOTag((OT_TYPE *)&tile);
+
+        u16 pixels[TILE_PIXELS];
+        read_tile(o, y, pixels);
+        for (int i = 0; i < TILE_PIXELS; ++i) {
+            const u16 expected = i % TILE_SIZE < TILE_SIZE / 2 ? COLOR_MAX : COLOR_MAX << 5;
+            if (pixels[i] != expected) {
+                fprintf(stderr, "signed draw offset %d at word %d: got %04x, expected %04x\n", dy,
+                        i, pixels[i], expected);
+                ++failures;
+                break;
+            }
+        }
+    }
+    draw_gp0(0xe5000000u);
+    set_area_start(0, 0);
+    set_area_end(DRAW_SIZE - 1, DRAW_SIZE - 1);
+    return failures;
+}
+
 int main(void) {
     DRAWENV env;
     ResetGraph(0);
@@ -1297,6 +1378,9 @@ int main(void) {
     failures += check_indexed_page_and_clut_wrap();
     failures += check_indexed_page_and_palette_edges();
     failures += check_color_arithmetic();
+    failures += check_draw_area_registers();
+    failures += check_signed_draw_offsets();
     failures += check_scaled_canvas_blend();
+    failures += check_signed_draw_offsets();
     return failures != 0;
 }

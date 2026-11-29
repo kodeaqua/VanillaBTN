@@ -245,9 +245,9 @@ Use small synthetic pixel patterns alongside scene captures.
 - [x] **Sprite edges and texture windows.** D3D12 and Beetle PSX agree at atlas
   boundaries and through repeating windows, with horizontal and vertical flip
   and UV wrap. Horizontal flip starts on an odd U. [GPU pixel test](native/test_gpu_pixels.c)
-- [ ] **Drawing area and offset.** Clip a primitive across each edge of the drawing
-  area, then switch frame buffers. Check the last included pixel on each side and
-  verify the offset is applied exactly once to both world and interface draws.
+- [x] **Drawing area and offset.** D3D12 and Beetle PSX agree on inclusive clipping,
+  independently written bounds, empty areas, and signed offsets. D3D12 also
+  checks polygons and rectangles across two framebuffer origins at 1× and 2×.
 - [x] **Dither coordinates.** D3D12 readback matches the 4×4 pattern on the logical
   grid at both tested window sizes, after a drawing-offset change, and at 2×.
   [GPU pixel test](native/test_gpu_pixels.c)
