@@ -490,6 +490,9 @@ Use repeated area transitions for the following measurements.
 - [ ] **GPU waits and readbacks.** Attribute each expensive wait to its consumer.
   For example, inspect the palette reads around `StoreImage` in `clut.c`. Compare
   wait duration and pixel output before and after reducing a redundant transfer.
+  - The CLUT probe found that the native queue skipped `SetDrawLoad` uploads. D3D12
+    now applies the packed RGB555 palette before subsequent draws. The same-frame
+    sampling test and the area 60 day-to-night palette route verify the result.
 - [ ] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
   the same scene. Group compatible submissions only where overlap, masking, and
   render-to-texture dependencies permit the original result.

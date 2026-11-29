@@ -26,6 +26,32 @@ file(CONFIGURE OUTPUT "${psyz_gpu_build}/libgte_projection.c"
 
 file(READ "${queue_path}" projection_queue)
 string(REPLACE "\r\n" "\n" projection_queue "${projection_queue}")
+patch_psyz_renderer(projection_queue "static void GPU_Enqueue(u_long* packets) {" [=[
+static void GPU_EnqueueDrawLoad(DR_LOAD* load, u32 words) {
+    enum { HEADER_WORDS = 3, CACHE_WORDS = 1, COMMAND_WORDS = HEADER_WORDS + CACHE_WORDS };
+    if (words <= COMMAND_WORDS || words > HEADER_WORDS + LEN(load->p)) {
+        WARNF("invalid SetDrawLoad packet length");
+        return;
+    }
+    const u32 origin = (u32)load->code[1];
+    const u32 size = (u32)load->code[2];
+    RECT rect = {
+        .x = origin & (VRAM_W - 1),
+        .y = (origin >> 16) & (VRAM_H - 1),
+        .w = ((size - 1u) & (VRAM_W - 1)) + 1,
+        .h = (((size >> 16) - 1u) & (VRAM_H - 1)) + 1,
+    };
+    const u32 pixels = (u32)rect.w * (u32)rect.h;
+    if ((pixels + 1) / 2 != words - COMMAND_WORDS) {
+        WARNF("SetDrawLoad payload length does not match its rectangle");
+        return;
+    }
+    // The SDK payload is packed RGB555, even when the packet fields use 64-bit u_long.
+    GPU_Flush();
+    Draw_LoadImage(&rect, load->p);
+}
+
+static void GPU_Enqueue(u_long* packets) {]=] "native SetDrawLoad uploads")
 patch_psyz_renderer_section(projection_queue
     "    while (1) {\n        if (queue_len + env->len > LEN(queue_buf)) {"
     "}\n\n// Weird fix due to addque2"
@@ -40,16 +66,19 @@ patch_psyz_renderer_section(projection_queue
             GPU_Flush();
         }
         const int code = words ? getcode(env) : 0;
-        if (words && ((code >= 0x20 && code < 0x80) || code == 0x02)) {
+        if (code == 0xA0) {
+            GPU_EnqueueDrawLoad((DR_LOAD*)env, words);
+        } else if (words && ((code >= 0x20 && code < 0x80) || code == 0x02)) {
             const u32* prim_data = (const u32*)env->code;
             for (u32 i = 0; i < words; ++i) {
                 queue_buf[queue_len + i] = prim_data[i];
             }
             vanillabtn_queue_projection((const OT_TYPE*)env, queue_buf + queue_len, words);
+            queue_len += (int)words;
         } else if (words) {
             memcpy(queue_buf + queue_len, env->code, words * sizeof(u_long));
+            queue_len += (int)words;
         }
-        queue_len += (int)words;
         if (isendprim(env)) {
             break;
         }
