@@ -265,6 +265,26 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - Both DXIL blobs regenerate byte-for-byte. All seven checks passed in Debug and
   Release. The farm replay matched all ten baseline ticks, with no sanitizer reports.
 
+#### Camera-plane and GTE probes
+
+- Beetle PSX 0.9.44.1 (b76bfc5) and the native GTE fixture agree on RTPT/RTPS
+  screen XY, depth, flags, and NCLIP winding in seven synthetic cases. The fixture
+  also checks DPCS depth cue and RGB saturation.
+- The Windows x64 GTE now tests depth-cue saturation after truncation to IR0.
+  Beetle PSX leaves the flag clear for the first 4095 substeps above 4096 and
+  sets it at 4097. The native test failed at the first substep before the fix.
+- With projection distance 256, a corner at Z=128 sets divide overflow and
+  Z=129 clears it. Packed XY and winding match across those two inputs. The
+  model producer drops the whole primitive on the flagged side before OT insertion.
+- The Windows farm replay checked 1,190,254 TMD primitives through tick 1848.
+  It rejected 184 on GTE flags, 11,000 on winding, and 371,201 on the horizontal
+  draw band. No GTE rejection had the divide-overflow flag on this route.
+- A second replay found zero draw-band rejections that straddled the band and
+  had a bounding box within the GPU triangle size limits overlapping display height.
+- After the depth-cue fix, both configurations passed all seven native checks.
+  The D3D12 farm replay matched the ten baseline ticks through 1848 with no
+  sanitizer reports.
+
 ### Texture sampling, rasterization, and display
 
 Trace producers in [anim.c](src/main/graphics/anim.c), [texture_pack.c](src/main/graphics/texture_pack.c),
