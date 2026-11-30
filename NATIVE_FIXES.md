@@ -488,6 +488,13 @@ Use repeated area transitions for the following measurements.
 - [ ] **Read completion and cancellation.** Trace an area read interrupted by a new
   scene request. Check the next read's offset, byte count, destination lifetime,
   and completion event before allowing a worker or cache to service the request.
+  - Native archive polls now match the read kind, member, offset, byte count and
+    destination. A later read invalidates the pending result. A synthetic disc
+    verifies a replacement area and a changed destination before completion.
+  - The farmhouse replay matched 505 ticks and five RGB555 checksums each in
+    D3D12 Debug and Release. The matching PS1 build passed all 17 files.
+  - Check short reads before marking this item complete. The pinned drive can
+    report success after copying only part of a requested range.
 - [x] **GPU residency and invalidation.** Count texture and palette upload bytes on a
   stationary frame and after a palette edit. Reuse unchanged content and invalidate
   the affected region when the game writes it, including overlapping VRAM aliases.

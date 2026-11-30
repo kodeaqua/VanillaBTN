@@ -16,6 +16,34 @@ static void afile_cd_read_break(void) {
     CdControlF(CdlPause, 0);
 }
 #define CdReadBreak afile_cd_read_break
+
+enum AFileReadKind {
+    AFILE_READ_NONE,
+    AFILE_READ_BYTES,
+    AFILE_READ_SOUND,
+};
+
+static struct AFilePendingRead {
+    enum AFileReadKind kind;
+    s32 entry;
+    u32 offset;
+    u32 size;
+    u8 *destination;
+} afile_pending_read;
+
+static int afile_read_matches(enum AFileReadKind kind, s32 entry, u32 offset, u32 size,
+                              const u8 *destination) {
+    return afile_pending_read.kind == kind && afile_pending_read.entry == entry &&
+           afile_pending_read.offset == offset && afile_pending_read.size == size &&
+           afile_pending_read.destination == destination;
+}
+
+/* CdReadSync reports the drive's status, so a later read invalidates the pending result. */
+static int afile_cd_read(int sectors, u_long *destination, int mode) {
+    afile_pending_read.kind = AFILE_READ_NONE;
+    return CdRead(sectors, destination, mode);
+}
+#define CdRead afile_cd_read
 #endif
 
 /* Read the whole CD file `name` into `destination`, waiting until the read has drained. */
@@ -224,6 +252,11 @@ s32 afile_read_async(s16 entry, u32 offset, u32 size, u8 *dest, s32 mode) {
 
     afile_sector = (afile_members[entry].pos >> DISC_SECTOR_SHIFT) + (offset >> DISC_SECTOR_SHIFT) + afile_base_sector;
     sectors = ((size + DISC_SECTOR_MASK) >> DISC_SECTOR_SHIFT) + slack;
+#ifdef __psyz
+    if (!afile_read_matches(AFILE_READ_SOUND, entry, offset, size, dest)) {
+        mode = 1;
+    }
+#endif
     if (afile_read_active == 0 || mode == 1) {
         while (1) {
             CdReadBreak();
@@ -241,6 +274,10 @@ s32 afile_read_async(s16 entry, u32 offset, u32 size, u8 *dest, s32 mode) {
             }
             VSync(3);
             if (CdRead(sectors, (u_long *)dest, 0x80) != 0) {
+#ifdef __psyz
+                afile_pending_read = (struct AFilePendingRead){AFILE_READ_SOUND, entry, offset,
+                                                               size, dest};
+#endif
                 afile_read_active = 1;
                 return 0;
             }
@@ -347,6 +384,11 @@ u8 *afile_read_bytes(s32 file, s32 offset, s32 size, u8 *buf, s32 align, s32 res
     firstSector = position >> DISC_SECTOR_SHIFT;
     skip = position & DISC_SECTOR_MASK;
     sectors = endSector - firstSector;
+#ifdef __psyz
+    if (!afile_read_matches(AFILE_READ_BYTES, file, offset, size, buf)) {
+        restart = 1;
+    }
+#endif
     if (afile_read_active == 0 || restart == 1) {
         cd_audio_stop();
         afile_sector = firstSector + afile_base_sector;
@@ -354,7 +396,16 @@ u8 *afile_read_bytes(s32 file, s32 offset, s32 size, u8 *buf, s32 align, s32 res
         CdFlush();
         CdSync(0, 0);
         CdControl(CdlSetloc, (u_char *)CdIntToPos(afile_sector, afile_cd_loc), 0);
+#ifdef __psyz
+        if (CdRead(sectors, (u_long *)buf, 0x80) == 0) {
+            afile_read_active = 0;
+            return 0;
+        }
+        afile_pending_read =
+            (struct AFilePendingRead){AFILE_READ_BYTES, file, offset, size, buf};
+#else
         CdRead(sectors, (u_long *)buf, 0x80);
+#endif
         afile_read_active = 1;
         if (restart == 1) {
             afile_stream_state = restart;
