@@ -750,9 +750,17 @@ s32 sound_key_on_free_voice(s32 id, s32 from, s32 to) {
     if (voice < 0) {
         voice = sound_find_lowest_voice(from, to);
     }
+#ifdef __psyz
+    if (voice < 0) {
+        Psyz_AudioUnlock();
+        return SOUND_VOICE_NONE;
+    }
+#endif
     def = &sound_defs[id];
+#ifndef __psyz
     voice_categories[voice] = def->category;
     voice_priorities[voice] = VSync(-1);
+#endif
     note = def->note;
     voll = volr = def->vol;
     vabId = def->vabId;
@@ -770,8 +778,14 @@ s32 sound_key_on_free_voice(s32 id, s32 from, s32 to) {
         volr = rand_range(28) + 100;
     }
 #ifdef __psyz
-    vanillabtn_seq_reserve_effect_voice(SsUtKeyOnV(voice, vabId, prog, tone, note, fine, voll, volr));
+    s16 started = SsUtKeyOnV(voice, vabId, prog, tone, note, fine, voll, volr);
+    vanillabtn_seq_reserve_effect_voice(started);
     Psyz_AudioUnlock();
+    if (started < 0) {
+        return SOUND_VOICE_NONE;
+    }
+    voice_categories[voice] = def->category;
+    voice_priorities[voice] = now;
 #else
     SsUtKeyOnV(voice, vabId, prog, tone, note, fine, voll, volr);
 #endif
@@ -779,8 +793,14 @@ s32 sound_key_on_free_voice(s32 id, s32 from, s32 to) {
     return voice;
 }
 
-/* Key a voice off unless its status byte is already 0 or 3. */
+/* Release an effect voice. */
 s32 sound_key_off_voice(s32 voice) {
+#ifdef __psyz
+    if (vanillabtn_seq_stop_effect_voice(voice)) {
+        voice_categories[voice] = 0;
+        voice_priorities[voice] = VOICE_PRIORITY_NONE;
+    }
+#else
     char status[24];
 
     SpuGetAllKeysStatus(status);
@@ -790,6 +810,7 @@ s32 sound_key_off_voice(s32 voice) {
         SsUtKeyOffV(voice);
         return 0;
     }
+#endif
     return 0;
 }
 
