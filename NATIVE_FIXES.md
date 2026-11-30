@@ -355,6 +355,23 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   gameplay comparison, the player-horse race, and the dog and swimming
   festival routes remain open.
 
+#### Swimming race startup
+
+- The native Debug replay reproduced two failures as the race began. A rival
+  read odds-table row `-1`, then a stride shifted the signed value `-2` left.
+- The native dash uses the existing fixed target for the starting band and
+  consumes the same RNG draw. Strides scale the signed adjustment with
+  multiplication. The matching PS1 build passed all 17 files.
+- An instrumented farm replay dispatched the swimming race and used controller
+  input to finish it. Debug and Release returned after 1,802 minigame ticks,
+  and the first terrain draw followed the return request by 27 frames.
+- Both draws restored the camera matrix, projection center, and 320×240 RGB555
+  buffer layout. All 14 readbacks matched in nonblack pixel count, with 4,093
+  pixels in each settled sample. Debug reported zero sanitizer errors.
+- The probe enters from area 80 and returns to area 57, whose sky fade sets
+  both background colors to RGB (0, 165, 213). The festival entry route and
+  PS1 gameplay comparison remain open. Local probe: `build/native/swimming-return`.
+
 ### Texture sampling, rasterization, and display
 
 Trace producers in [anim.c](src/main/graphics/anim.c), [texture_pack.c](src/main/graphics/texture_pack.c),

@@ -38,6 +38,7 @@
 #define MG5_SLIDE_STEP 18
 #define MG5_BANDS_PER_RACER 5
 #define MG5_ROLL_MAX 128
+#define MG5_POSITION_ONE (1 << 12)
 #define MG5_HEAD_DEPTH_BIAS 0x400
 /* Menu text ids (menu_request_open): the start steps' prompts, and the intro's. */
 #define MG5_MENU_PROMPT 0x31
@@ -926,11 +927,9 @@ static void mg5_racer_roll(Mg5Racer *target) {
     }
 }
 
-/* The position picks an odds band (the further along, the lower the band; past 0x27FFF the
- * racer has finished). A percentile roll picks the first of the band's four odds whose
- * running total beats it. The racer then dashes for a timer: 50 past the finish band, else
- * 49 - 10 * slot (+1 for slot 0), less the position in whole units, scaled by rollScale /
- * dashStep. */
+/* The position picks an odds band. Racers start above 0x27FFF and dash toward a fixed
+ * target of 50. In other bands the first running total that beats the roll picks the
+ * target at 49 - 10 * slot (+1 for slot 0). The timer scales the remaining distance. */
 static void mg5_racer_roll_band(Mg5Racer *racer) {
     s16 roll;
     s16 total;
@@ -949,7 +948,12 @@ static void mg5_racer_roll_band(Mg5Racer *racer) {
     } else if (racer->position > 40959) {
         band = 3;
     }
+#ifdef __psyz
+    /* The starting band has a fixed target and needs no odds-table lookup. */
+    for (i = 0; band >= 0 && i < 4; i++) {
+#else
     for (i = 0; i < 4; i++) {
+#endif
         total += mg5_band_values[band][racer->id - 1][i];
         if (total > roll) {
             break;
@@ -1008,7 +1012,8 @@ static void mg5_racer_step(Mg5Racer *mover) {
         mg5_racer_set_status(mover, MG5_RACER_COAST, 0);
     }
     if ((u16)(mover->id - 4) >= 2) {
-        mover->position += (mg5_position_bonus(mover->position) << 12) / mg5_state.strideFrames;
+        mover->position +=
+            mg5_position_bonus(mover->position) * MG5_POSITION_ONE / mg5_state.strideFrames;
     }
 }
 
