@@ -507,6 +507,8 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - [ ] **XA stream boundaries.** Switch from music to another XA stream and back while
   loading an area. Record file/channel selection, first audible sample, loop boundary,
   and stop completion. Listen for stale audio, gaps, or a click at the transition.
+  - The native drive stops XA on `CdlStandby` and switches file cursor and decoder
+    state under the audio lock. A synthetic disc checks stop and channel replacement.
 - [ ] **Music and effect ownership.** Trigger repeated tool sounds over sustained
   music, then pause and exit. Trace voice allocation, release, pan, and envelope.
   Compare an audio capture and ensure stopping the old scene releases its voices.

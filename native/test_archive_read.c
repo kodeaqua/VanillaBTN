@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <psyz/audio.h>
 #include <psyz/cd.h>
 #include "afile.h"
 #include "cd_audio.h"
@@ -13,9 +14,52 @@ FarmState game_state;
 
 void cd_audio_stop(void) {}
 
+static void write_xa_sector(FILE *image, unsigned char channel, unsigned char sample) {
+    enum { RAW_SIZE = 2352, SUBHEADER = 16, USER_DATA = 24, XA_BLOCKS = 18, BLOCK_SIZE = 128 };
+    unsigned char sector[RAW_SIZE] = {0};
+    sector[15] = 2;
+    sector[SUBHEADER] = 1;
+    sector[SUBHEADER + 1] = channel;
+    sector[SUBHEADER + 2] = 0x64; /* realtime Form 2 audio */
+    sector[SUBHEADER + 3] = 1;    /* stereo, 37.8 kHz, 4-bit */
+    memcpy(sector + SUBHEADER + 4, sector + SUBHEADER, 4);
+    for (int block = 0; block < XA_BLOCKS; block++) {
+        unsigned char *data = sector + USER_DATA + block * BLOCK_SIZE;
+        memset(data + 16, sample, BLOCK_SIZE - 16);
+    }
+    assert(fwrite(sector, 1, sizeof(sector), image) == sizeof(sector));
+}
+
+static void check_xa_handoff(int first_sector) {
+    enum { FRAMES = 32, XA_SAMPLE_SCALE = 4096 };
+    short samples[FRAMES * 2];
+    CdlLOC start;
+    unsigned char mode = CdlModeRT | CdlModeSF;
+    unsigned char filter[] = {1, 0};
+    assert(Psyz_AudioInit() == 0);
+    Psyz_AudioPause();
+    CdIntToPos(first_sector, &start);
+    assert(CdControlB(CdlSetmode, &mode, NULL) == 1);
+    assert(CdControlB(CdlSetfilter, filter, NULL) == 1);
+    assert(CdControl(CdlReadS, (unsigned char *)&start, NULL) == 1);
+    assert(Psyz_CdPullSamples(samples, FRAMES) == FRAMES);
+    assert(samples[FRAMES * 2 - 1] == 3 * XA_SAMPLE_SCALE);
+
+    assert(CdStandby() == 1);
+    assert(Psyz_CdPullSamples(samples, FRAMES) == 0);
+
+    filter[1] = 1;
+    assert(CdControlB(CdlSetfilter, filter, NULL) == 1);
+    assert(CdControl(CdlReadS, (unsigned char *)&start, NULL) == 1);
+    assert(Psyz_CdPullSamples(samples, FRAMES) == FRAMES);
+    assert(samples[FRAMES * 2 - 1] == XA_SAMPLE_SCALE);
+    assert(CdStandby() == 1);
+    Psyz_AudioDestroy();
+}
+
 int main(int argc, char **argv) {
     enum { RAW_SECTOR_SIZE = 2352, MODE1_PAYLOAD_OFFSET = 16 };
-    enum { OLD_SECTOR = 1, NEW_SECTOR = 4, SECTOR_COUNT = 8 };
+    enum { OLD_SECTOR = 1, NEW_SECTOR = 4, FIRST_XA_SECTOR = 6, SECTOR_COUNT = 8 };
     enum { OLD_SIZE = DISC_SECTOR_SIZE, NEW_SIZE = 2 * DISC_SECTOR_SIZE };
     static const char cue_path[] = "./archive-test.cue";
     static const char image_path[] = "archive-test.bin";
@@ -39,10 +83,12 @@ int main(int argc, char **argv) {
 
     FILE *image;
     assert(fopen_s(&image, image_path, "wb") == 0);
-    for (int i = 0; i < SECTOR_COUNT; ++i) {
+    for (int i = 0; i < FIRST_XA_SECTOR; ++i) {
         memset(sector + MODE1_PAYLOAD_OFFSET, i, DISC_SECTOR_SIZE);
         assert(fwrite(sector, 1, sizeof(sector), image) == sizeof(sector));
     }
+    write_xa_sector(image, 0, 0x33);
+    write_xa_sector(image, 1, 0x11);
     assert(fclose(image) == 0);
     FILE *cue;
     assert(fopen_s(&cue, cue_path, "w") == 0);
@@ -70,6 +116,7 @@ int main(int argc, char **argv) {
            other_buffer);
     assert(other_buffer[0] == OLD_SECTOR && other_buffer[OLD_SIZE - 1] == OLD_SECTOR);
 
+    check_xa_handoff(FIRST_XA_SECTOR);
     assert(Psyz_CdSetDiskPath(NULL) == 0);
     assert(_spawnl(_P_WAIT, argv[0], argv[0], "--short-read", (char *)NULL) == EXIT_FAILURE);
     assert(_spawnl(_P_WAIT, argv[0], argv[0], "--missing-archive", (char *)NULL) == EXIT_FAILURE);
