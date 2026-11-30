@@ -6,6 +6,7 @@
 #include <gtemac.h>
 #else
 #include <stddef.h>
+#include "gpu_primitives.h"
 #endif
 #include <libgpu.h>
 #include <libgs.h>
@@ -1030,6 +1031,15 @@ done:
     model_frame->primCursor.bytes = prim;
 }
 
+#ifdef __psyz
+static s32 model_clip_test3(s32 a, s32 b, s32 c) {
+    return vanillabtn_model_overlaps_draw_band((s16)a, (s16)b, (s16)c, (s16)c);
+}
+
+static s32 model_clip_test4(s32 x0, s32 x1, s32 x2, s32 x3) {
+    return vanillabtn_model_overlaps_draw_band((s16)x0, (s16)x1, (s16)x2, (s16)x3);
+}
+#else
 /* The clip bands reach this far left of the screen: the tests add it to x. */
 #define CLIP_BAND_MARGIN 19
 
@@ -1071,6 +1081,7 @@ static s32 model_clip_test4(s32 x0, s32 x1, s32 x2, s32 x3) {
     x = x3;
     return near_x(x);
 }
+#endif
 
 /* Build the four side planes of the view frustum from the eye and target. */
 static void camera_frustum_setup(VECTOR *eye, VECTOR *target) {
