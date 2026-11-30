@@ -511,6 +511,9 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - [ ] **Controller transitions.** Hold a button across a shop/menu transition, release
   it, then disconnect and reconnect at idle. Check pressed, held, and released states,
   menu repeat, and whether a stale input confirms a purchase or skips dialogue.
+  - SDL gamepads keep their assigned ports when another pad disconnects. A virtual
+    pad checks that a held button and stick are suppressed on connection and that
+    fresh input reaches the same port after another pad is removed.
 - [ ] **Original vibration requests.** SDL3 now receives both motor levels from
   the game's pad requests. A virtual controller checks the motor levels and stop
   request. Physical controller feel and unplug behavior remain open.
