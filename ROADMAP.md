@@ -11,7 +11,7 @@ Start with the [baseline routes and GPU probes](NATIVE_FIXES.md#2-capture-a-base
 Use the [evidence for each stage](NATIVE_FIXES.md#delivery-order-and-acceptance)
 to prioritize PS1 parity fixes, PGXP-style corrections, and host optimization at 4:3.
 
-- Windows D3D12 fixes cover RGB555 quarter blending and texture reads that wrap
+- Windows D3D12 and Vulkan fixes cover RGB555 quarter blending and texture reads that wrap
   at UV or VRAM boundaries. GPU readback also covers dithering and same-frame VRAM/CLUT updates.
   [Regression and baseline results](NATIVE_FIXES.md#first-regression-probes)
 - Line samples match the PS1 hardware capture for slopes, Gouraud gradients, and

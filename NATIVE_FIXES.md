@@ -56,9 +56,9 @@ interlace where a game route or reachable command stream shows a dependency.
 | Blend and VRAM visibility | Draw all four blend modes over known RGB555 backgrounds with odd channel values. Upload a new CLUT entry and copy the destination to another VRAM region, then sample both updated regions in the same frame. | Readback matches the reference words at the affected coordinates. Both dependent draws use the updated data, including on the first frame. [PS1 blend and transfer rules](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/) |
 | Projection and UVs | Move two adjacent world triangles by fractions of a logical pixel and use an oblique checkerboard with different vertex depths. Submit a nearby HUD sprite and reuse packet storage on the next frame. | Projected XY follows the calculated fractional positions, the shared edge stays joined, and the texture landmarks follow their expected perspective positions. HUD pixels and the next frame's unrelated draw match their own inputs. |
 
-On Windows D3D12, `vanillabtn_gpu_pixels` checks the Gouraud dither phase,
-all four RGB555 blend modes, and VRAM copies and CLUT updates
-sampled in the same frame. [GPU pixel test](native/test_gpu_pixels.c)
+On Windows D3D12 and Vulkan, `vanillabtn_gpu_pixels` checks the Gouraud dither
+phase, all four RGB555 blend modes, and same-frame VRAM copies and CLUT updates.
+Both backends passed in Debug and Release. [GPU pixel test](native/test_gpu_pixels.c)
 
 - The blend shader reads the current background and applies each PS1 equation
   in RGB555. D3D12 and Beetle PSX software readback agree on all 4,096 channel
@@ -639,7 +639,7 @@ Use repeated area transitions for the following measurements.
   unchanged gameplay checkpoints. For parity defects, use the PS1 reference output.
 - [ ] Keep GPU state and shader fixes in the renderer, geometry precision in the
   producer/submission path, and scheduling fixes in the host layer. Record any PsyZ
-  revision change and regenerate and test the Windows DXIL for shader changes.
+  revision change and regenerate and test the DXIL and SPIR-V for shader changes.
 - [ ] Run the native Debug and Release suites and the affected gameplay route. Run the
   local PS1 matching check for changes covered by the project rules. Require all 17
   artifacts with a disc or all 14 code binaries without one. [AGENTS.md](AGENTS.md)

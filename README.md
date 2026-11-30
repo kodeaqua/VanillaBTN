@@ -80,6 +80,8 @@ Use `windows-x64-debug` and a separate build directory for Debug. The build link
 the game and overlays into `vanillabtn.exe`. It verifies the USA disc with Python
 3.10 or newer on `PATH`.
 
+- **Choose Vulkan** by setting `$env:SDL_GPU_DRIVER = 'vulkan'` before running the game.
+  By default the Windows build tries D3D12 first and can fall back to Vulkan.
 - **Double-click** `vanillabtn.exe` with the disc next to it. A single CUE takes
   priority over BIN and ISO images. If several candidates share the highest
   priority, use `--disc PATH` to choose one.
