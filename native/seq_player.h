@@ -50,7 +50,7 @@ void vanillabtn_seq_reset(void);
 void vanillabtn_seq_register_vab_mvol(short vab_id, uint8_t mvol);
 void vanillabtn_seq_unregister_vab(short vab_id);
 void vanillabtn_seq_set_stereo(int stereo);
-void vanillabtn_seq_disown_voice(int voice);
+void vanillabtn_seq_reserve_effect_voice(int voice);
 void vanillabtn_seq_clear_voices(void);
 
 short vanillabtn_seq_open_sized(const uint8_t *data, size_t size, short vab_id);

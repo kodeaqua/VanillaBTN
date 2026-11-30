@@ -86,6 +86,7 @@ typedef struct {
     int active;
     int released;
     int damper_held;
+    int effect_pending;
     short slot;
     short vab_id;
     uint8_t channel;
@@ -360,16 +361,20 @@ static void seq_key_off_slot_voices(short handle) {
     }
 }
 
+static int seq_key_on_is_pending(const SeqVoice *voice) {
+    return (voice->owned || voice->effect_pending) && seq_tick_counter - voice->key_on_tick < 2u;
+}
+
 static void seq_reap_finished_voices(const char status[SEQ_TOTAL_VOICES]) {
     int v;
 
     for (v = 0; v < SEQ_MAX_VOICES; v++) {
-        if (!seq_voices[v].owned) {
+        SeqVoice *voice = &seq_voices[v];
+        if (seq_key_on_is_pending(voice)) {
             continue;
         }
-        if ((status[v] == 0 || status[v] == 3) &&
-            (seq_tick_counter - seq_voices[v].key_on_tick) >= 2u) {
-            memset(&seq_voices[v], 0, sizeof(seq_voices[v]));
+        if (voice->effect_pending || (voice->owned && (status[v] == 0 || status[v] == 3))) {
+            memset(voice, 0, sizeof(*voice));
         }
     }
 }
@@ -381,9 +386,8 @@ static int seq_alloc_voice(const char status[SEQ_TOTAL_VOICES], uint8_t prior) {
 
     /* Scan downward from 21..0 so BGM stays opposite to SFX (which scan 0..23). */
     for (v = SEQ_MAX_VOICES - 1; v >= 0; v--) {
-        int recently_keyed =
-            seq_voices[v].owned && (seq_tick_counter - seq_voices[v].key_on_tick) < 2u;
-        if (!recently_keyed && (status[v] == 0 || status[v] == 3) && !seq_voices[v].active) {
+        if (!seq_key_on_is_pending(&seq_voices[v]) && (status[v] == 0 || status[v] == 3) &&
+            !seq_voices[v].active) {
             return v;
         }
     }
@@ -829,10 +833,13 @@ void vanillabtn_seq_set_stereo(int stereo) {
     seq_unlock();
 }
 
-void vanillabtn_seq_disown_voice(int voice) {
-    if (voice >= 0 && voice < SEQ_TOTAL_VOICES) {
+void vanillabtn_seq_reserve_effect_voice(int voice) {
+    if (voice >= 0 && voice < SEQ_MAX_VOICES) {
         seq_lock();
         memset(&seq_voices[voice], 0, sizeof(seq_voices[voice]));
+        /* The key-on reaches the SPU at the next libsnd flush. */
+        seq_voices[voice].effect_pending = 1;
+        seq_voices[voice].key_on_tick = seq_tick_counter;
         seq_unlock();
     }
 }

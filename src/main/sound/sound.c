@@ -395,10 +395,14 @@ static s16 sound_replace_tone(s32 vabId, s32 id, s32 voll, s32 volr) {
     next_tone = sound_defs[id].tone;
     next_note = sound_defs[id].note;
     next_fine = sound_defs[id].fine;
+#ifdef __psyz
+    Psyz_AudioLock();
+#endif
     SsUtKeyOff(tone_voice, vabId, playing_prog, playing_tone, playing_note);
     voice = SsUtKeyOn(vabId, next_prog, next_tone, next_note, next_fine, voll, volr);
 #ifdef __psyz
-    vanillabtn_seq_disown_voice(voice);
+    vanillabtn_seq_reserve_effect_voice(voice);
+    Psyz_AudioUnlock();
 #endif
     tone_voice = voice;
     playing_prog = next_prog;
@@ -411,10 +415,15 @@ static s16 sound_replace_tone(s32 vabId, s32 id, s32 voll, s32 volr) {
  * volumes, and remember the request for that voice. Returns 0. */
 static s32 sound_key_on_voice(s32 vabId, s32 id, s32 voll, s32 volr, s32 arg4, s32 voice) {
 #ifdef __psyz
-    vanillabtn_seq_disown_voice(voice);
-#endif
+    Psyz_AudioLock();
+    s16 started = SsUtKeyOnV(voice, vabId, sound_defs[id].prog, sound_defs[id].tone,
+                            sound_defs[id].note, sound_defs[id].fine, voll, volr);
+    vanillabtn_seq_reserve_effect_voice(started);
+    Psyz_AudioUnlock();
+#else
     SsUtKeyOnV(voice, vabId, sound_defs[id].prog, sound_defs[id].tone, sound_defs[id].note,
                sound_defs[id].fine, voll, volr);
+#endif
     voice_plays[voice].vabId = vabId;
     voice_plays[voice].id = id;
     voice_plays[voice].voll = voll;
@@ -733,6 +742,9 @@ s32 sound_key_on_free_voice(s32 id, s32 from, s32 to) {
     s16 volr;
 
     now = VSync(-1);
+#ifdef __psyz
+    Psyz_AudioLock();
+#endif
     SpuGetAllKeysStatus(status);
     voice = sound_find_free_voice(now, from, to, status);
     if (voice < 0) {
@@ -758,9 +770,11 @@ s32 sound_key_on_free_voice(s32 id, s32 from, s32 to) {
         volr = rand_range(28) + 100;
     }
 #ifdef __psyz
-    vanillabtn_seq_disown_voice(voice);
-#endif
+    vanillabtn_seq_reserve_effect_voice(SsUtKeyOnV(voice, vabId, prog, tone, note, fine, voll, volr));
+    Psyz_AudioUnlock();
+#else
     SsUtKeyOnV(voice, vabId, prog, tone, note, fine, voll, volr);
+#endif
     voice_stamps[voice] = now;
     return voice;
 }
