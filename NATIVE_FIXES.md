@@ -501,9 +501,9 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - [ ] **Controller transitions.** Hold a button across a shop/menu transition, release
   it, then disconnect and reconnect at idle. Check pressed, held, and released states,
   menu repeat, and whether a stale input confirms a purchase or skips dialogue.
-- [ ] **Original vibration requests.** Trace the known native rumble shortcut in
-  pad handling on a compatible controller. Verify the requested motor envelope and
-  stop behavior on scene exit or disconnect; ordinary input must work without rumble.
+- [ ] **Original vibration requests.** SDL3 now receives both motor levels from
+  the game's pad requests. A virtual controller checks the motor levels and stop
+  request. Physical controller feel and unplug behavior remain open.
 - [ ] **XA stream boundaries.** Switch from music to another XA stream and back while
   loading an area. Record file/channel selection, first audible sample, loop boundary,
   and stop completion. Listen for stale audio, gaps, or a click at the transition.

@@ -6,6 +6,7 @@
 #include <libgte.h>
 #ifdef __psyz
 #include <libetc.h>
+#include "pad_rumble.h"
 #define csqrt SquareRoot12
 #else
 #include <libpad.h>
@@ -42,10 +43,11 @@ s16 pad_port_mode[2];
 /* 1 once the pad library is started. */
 s32 pad_started;
 
-/* Per-port pad buffers, and the actuator tables (one half per port). Both are
- * cleared by pad_reset_records. */
+/* Per-port input buffers and PS1 actuator tables. */
 static PadBuffer pad_buffers[2];
+#ifndef __psyz
 static u8 pad_actuators[2][8];
+#endif
 
 /* Start both ports' pads. */
 void pad_init(void) {
@@ -59,7 +61,12 @@ void pad_reset_records(void) {
     memset(input_pad1, 0, sizeof(*input_pad1));
     memset(input_pad2, 0, sizeof(*input_pad2));
     memset(pad_buffers, 0, sizeof(pad_buffers));
+#ifdef __psyz
+    vanillabtn_pad_rumble(0, 0, 0);
+    vanillabtn_pad_rumble(1, 0, 0);
+#else
     memset(pad_actuators, 0, sizeof(pad_actuators));
+#endif
     pad_set_repeat(PAD_REPEAT_DELAY, PAD_REPEAT_RATE);
     pad_set_repeat2(PAD_REPEAT_DELAY, PAD_REPEAT_RATE);
 }
@@ -446,7 +453,9 @@ static s16 pad_stick_heading(u8 x, u8 y) {
  * fixed header, with the motor on when there is force; the tables are cleared while no pad
  * is started. */
 static void pad_set_vibration(u8 motor, u8 force, s32 port) {
-    /* shortcut: native controller vibration is not forwarded to SDL3 yet, wire rumble during parity */
+#ifdef __psyz
+    vanillabtn_pad_rumble(port, pad_started ? motor : 0, pad_started ? force : 0);
+#else
     if (pad_port_mode[port] == 0) {
         pad_actuators[port][0] = 0x40;
         pad_actuators[port][1] = motor != 0;
@@ -462,4 +471,5 @@ static void pad_set_vibration(u8 motor, u8 force, s32 port) {
     if (pad_started == 0) {
         memset(pad_actuators, 0, sizeof(pad_actuators));
     }
+#endif
 }
