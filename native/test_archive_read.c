@@ -30,6 +30,18 @@ static void write_xa_sector(FILE *image, unsigned char channel, unsigned char sa
     assert(fwrite(sector, 1, sizeof(sector), image) == sizeof(sector));
 }
 
+static void check_xa_location(int sector) {
+    unsigned char reply[8] = {0};
+    CdlLOC position;
+    CdIntToPos(sector, &position);
+    assert(CdControlF(CdlGetlocP, NULL) == 1);
+    assert(CdLastCom() == CdlGetlocP);
+    assert(CdSync(1, reply) == CdlComplete);
+    assert(reply[0] == 1 && reply[1] == 1 && reply[2] == 0 && reply[3] == 0);
+    assert(reply[4] == position.sector);
+    assert(reply[5] == position.minute && reply[6] == position.second && reply[7] == position.sector);
+}
+
 static void check_xa_handoff(int first_sector) {
     enum { FRAMES = 32, XA_SAMPLE_SCALE = 4096 };
     short samples[FRAMES * 2];
@@ -44,6 +56,7 @@ static void check_xa_handoff(int first_sector) {
     assert(CdControl(CdlReadS, (unsigned char *)&start, NULL) == 1);
     assert(Psyz_CdPullSamples(samples, FRAMES) == FRAMES);
     assert(samples[FRAMES * 2 - 1] == 3 * XA_SAMPLE_SCALE);
+    check_xa_location(first_sector);
 
     assert(CdStandby() == 1);
     assert(Psyz_CdPullSamples(samples, FRAMES) == 0);
@@ -53,6 +66,11 @@ static void check_xa_handoff(int first_sector) {
     assert(CdControl(CdlReadS, (unsigned char *)&start, NULL) == 1);
     assert(Psyz_CdPullSamples(samples, FRAMES) == FRAMES);
     assert(samples[FRAMES * 2 - 1] == XA_SAMPLE_SCALE);
+    check_xa_location(first_sector + 1);
+    unsigned char status[8];
+    memset(status, 0xa5, sizeof(status));
+    assert(CdControlB(CdlSetfilter, filter, status) == 1);
+    assert(status[1] == 0xa5);
     assert(CdStandby() == 1);
     Psyz_AudioDestroy();
 }
