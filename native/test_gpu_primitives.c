@@ -12,6 +12,14 @@ int Draw_PushPrim(u_long *packet, int words) {
 }
 
 int main(void) {
+    if (!vanillabtn_model_overlaps_draw_band(-48, 360, -24, -24) ||
+        !vanillabtn_model_overlaps_draw_band(-48, -24, -32, 360) ||
+        vanillabtn_model_overlaps_draw_band(-20, -21, -48, -24) ||
+        vanillabtn_model_overlaps_draw_band(320, 330, 360, 350)) {
+        fputs("Models spanning the draw band should survive horizontal culling\n", stderr);
+        return 1;
+    }
+
     u_long triangle[] = {0x20000000, 0, 1023, 511u << 16};
     if (vanillabtn_gpu_push_prim(triangle, 4) != 4 || calls != 1) {
         fputs("Triangle at the PS1 size limit should draw\n", stderr);

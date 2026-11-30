@@ -142,7 +142,7 @@ on this host and collect separate samples for farm and minigame workloads.
 | [ ] P1. Stabilize projected 3D vertices | Native TMD packets carry fractional XY and 16-bit camera depth through the GPU queue. The D3D12 vertex shader applies XY for valid model projections. Saturated primitives use their original integer XY. | During the recorded pan, projected positions advance smoothly and shared edges stay joined. Check camera changes and minigame exit. HUD and sprites retain pixel alignment. |
 | [x] P1. Correct texture warping on 3D surfaces | D3D12 interpolates eligible model UVs with reciprocal camera depth. Untagged draws retain affine sampling. | Pixel probes verify a sloping checkerboard before and after a camera pan, including its diagonal and a blended indexed draw. The existing GPU tests cover UV wrap and flipped sprites. |
 | [ ] P1. Diagnose popping and wrong occlusion | Trace near-camera geometry, winding, ordering-table insertion and [primitive clipping](native/gpu_primitives.c). Inspect opaque geometry separately from layered sprites, shadows, and semi-transparent draws whose result depends on submission order. | For each recorded disappearance or overlap, show which draw changed order or was culled. Verify the corrected frame and neighboring frames, including foreground scenery and effects. |
-| [ ] P2. Correct dithering and color conversion | PS1 draw state can apply ordered dithering before RGB555 quantization. Compare the dither-enabled and disabled paths on a flat-to-shaded gradient. Check primitive eligibility, native pixel coordinates, and single application of quantization. | With dithering enabled, the 4×4 pattern has the reference phase and intensity. With it disabled, the same draw has no pattern. Check fades, unshaded sprites, text, and color band boundaries. |
+| [x] P2. Correct dithering and color conversion | D3D12 applies the PS1 4×4 dither to eligible primitives before RGB555 quantization. [GPU pixel test](native/test_gpu_pixels.c) | Debug and Release readbacks pass for dither on and off, shifted origins, and raw and modulated draws. Color modulation and band boundaries match 294,912 Beetle PSX words. Rain fades and text sprite presentation passed the gameplay checks below. |
 | [x] P2. Check blending, masks, and VRAM copies | D3D12 pixel checks cover all four blend equations, mask bits, and same-frame sampling of palette updates and VRAM copies. | Beetle PSX word comparisons, the status-menu palette recovery, and both native rain-to-menu runs passed. |
 
 For the PGXP-style correction, carry projection data from the original geometry
@@ -284,6 +284,11 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   draw band. No GTE rejection had the divide-overflow flag on this route.
 - A second replay found zero draw-band rejections that straddled the band and
   had a bounding box within the GPU triangle size limits overlapping display height.
+- Native model culling now retains triangles and quads that span both sides
+  of the draw band. A packet regression covers straddling and offscreen cases.
+- A Debug probe bypassed model-part frustum culling for farm replay ticks 1–60.
+  It submitted 1,153 additional primitives across 18 frames. All 60 full
+  RGB555 frame hashes matched with culling enabled. Local probe: `build/native/frustum-audit`.
 - After the depth-cue fix, both configurations passed all seven native checks.
   The D3D12 farm replay matched the ten baseline ticks through 1848 with no
   sanitizer reports.
@@ -352,8 +357,7 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - UBSan reported `index -1 out of bounds for type 'Mg1Entry[6]'` before the
   fix and again with it removed from the same probe. The fixed Debug run was clean.
 - Local logs and verifier are under `build/native/horse-festival`. The PS1
-  gameplay comparison, the player-horse race, and the dog and swimming
-  festival routes remain open.
+  gameplay comparison and the player-horse race remain open.
 
 #### Swimming race startup
 
@@ -368,9 +372,17 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - Both draws restored the camera matrix, projection center, and 320×240 RGB555
   buffer layout. All 14 readbacks matched in nonblack pixel count, with 4,093
   pixels in each settled sample. Debug reported zero sanitizer errors.
-- The probe enters from area 80 and returns to area 57, whose sky fade sets
-  both background colors to RGB (0, 165, 213). The festival entry route and
-  PS1 gameplay comparison remain open. Local probe: `build/native/swimming-return`.
+- The direct probe enters from area 80 and returns to area 57, whose sky fade
+  sets both background colors to RGB (0, 165, 213).
+- The summer route loads area 57 on Summer 1 and places the player near Thomas.
+  Controller input starts event 414's race. After 1,687 minigame ticks, both
+  builds returned to area 57 and entered the results event 448 at 17:30.
+- Terrain returned after 27 frames. Both builds matched the opening camera
+  transforms, projection center, RGB555 buffer origins, and all 64 nonblack
+  pixel counts. Debug reported zero sanitizer errors.
+- Local probes are under `build/native/swimming-return` and
+  `build/native/swimming-festival`. The walk to the beach and the PS1 gameplay
+  comparison remain open.
 
 #### Dog race dialogue and return
 
@@ -386,8 +398,17 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - Both builds restored the farm camera and both RGB555 buffers. The first
   terrain draw followed the return request by 27 frames. All 14 nonblack
   pixel counts matched. Debug reported zero sanitizer errors.
-- Local probe: `build/native/dog-return`. The festival entry route and PS1
-  gameplay comparison remain open.
+- The winter route seeds an already registered dog, walks into area 227 from
+  area 51, and places the player near the organizer. Controller input starts
+  the race through event 429 and advances its results conversation.
+- Debug and Release reached the exit fade after 642 race ticks. Both returned to
+  area 227 at 17:30 with terrain after 27 frames and matching camera transforms.
+  Both 320×240 buffers restored their draw offsets and RGB555 mode.
+- The return matched 58 of 64 nonblack pixel counts. Six samples during the
+  fade differed by 1–5 pixels. All 17 settled samples counted 3,951 pixels.
+  Debug reported zero sanitizer errors.
+- Local probes are under `build/native/dog-return` and `build/native/dog-festival`.
+  The registration event and PS1 gameplay comparison remain open.
 
 ### Texture sampling, rasterization, and display
 
@@ -561,6 +582,12 @@ Use repeated area transitions for the following measurements.
   - Eleven palette samples over 44 ticks in area 60 matched before and after
     batching. Forward rows and separate rectangles matched in the synthetic fade
     probe. The PS1 matching build passed all 17 files.
+  - The area 60 route spent 0.018 ms and 1.906 ms waiting on its two gameplay
+    palette reads. The farmhouse and status-menu replays only issued probe
+    readbacks. The largest of those probe waits was 1.433 ms.
+  - Over 128 reversed palette pairs, median time was 11.63 ms with packed rows
+    and 11.87 ms with 256-byte-aligned rows. The difference fell within the
+    run-to-run spread across six runs per mode.
 - [x] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
   the same scene. Group compatible submissions only where overlap, masking, and
   render-to-texture dependencies permit the original result.
