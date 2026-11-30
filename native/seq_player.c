@@ -10,6 +10,7 @@
 
 enum {
     SEQ_MAX_SLOTS = 8,
+    SEQ_DETACHED_SLOT = -1,
     SEQ_MAX_VABS = 16,
     SEQ_MIDI_CHANNELS = 16,
     SEQ_MAX_VOICES = 22, /* Matches sound_reserve_voice(0x16) in sound.c. */
@@ -85,7 +86,7 @@ typedef struct {
     int active;
     int released;
     int damper_held;
-    int effect_pending;
+    int effect_owned;
     short slot;
     short vab_id;
     uint8_t channel;
@@ -351,17 +352,23 @@ static void seq_key_off_slot_voices(short handle) {
     int v;
 
     for (v = 0; v < SEQ_MAX_VOICES; v++) {
-        if (seq_voices[v].owned && seq_voices[v].slot == handle) {
+        SeqVoice *voice = &seq_voices[v];
+        if (voice->owned && voice->slot == handle) {
             if (seq_backend && seq_backend->key_off_v) {
                 seq_backend->key_off_v((short)v);
             }
-            memset(&seq_voices[v], 0, sizeof(seq_voices[v]));
+            /* Keep the bank associated until the SPU finishes the release. */
+            voice->slot = SEQ_DETACHED_SLOT;
+            voice->active = 0;
+            voice->released = 1;
+            voice->damper_held = 0;
+            voice->pending_pitch = 0;
         }
     }
 }
 
 static int seq_key_on_is_pending(const SeqVoice *voice) {
-    return (voice->owned || voice->effect_pending) && seq_tick_counter - voice->key_on_tick < 2u;
+    return (voice->owned || voice->effect_owned) && seq_tick_counter - voice->key_on_tick < 2u;
 }
 
 static void seq_reap_finished_voices(const char status[SEQ_TOTAL_VOICES]) {
@@ -372,7 +379,7 @@ static void seq_reap_finished_voices(const char status[SEQ_TOTAL_VOICES]) {
         if (seq_key_on_is_pending(voice)) {
             continue;
         }
-        if (voice->effect_pending || (voice->owned && (status[v] == 0 || status[v] == 3))) {
+        if ((voice->owned || voice->effect_owned) && (status[v] == 0 || status[v] == 3)) {
             memset(voice, 0, sizeof(*voice));
         }
     }
@@ -485,6 +492,7 @@ static void seq_handle_note_on(short handle, uint8_t channel, uint8_t note, uint
         seq_voices[voice].active = 1;
         seq_voices[voice].released = 0;
         seq_voices[voice].damper_held = 0;
+        seq_voices[voice].effect_owned = 0;
         seq_voices[voice].slot = handle;
         seq_voices[voice].vab_id = slot->vab_id;
         seq_voices[voice].channel = channel;
@@ -802,20 +810,31 @@ void vanillabtn_seq_register_vab_mvol(short vab_id, uint8_t mvol) {
 }
 
 void vanillabtn_seq_unregister_vab(short vab_id) {
-    int v;
+    if (vab_id < 0 || vab_id >= SEQ_MAX_VABS) {
+        return;
+    }
 
     seq_lock();
-    for (v = 0; v < SEQ_MAX_VOICES; v++) {
-        if (seq_voices[v].owned && seq_voices[v].vab_id == vab_id) {
-            if (seq_backend && seq_backend->key_off_v) {
-                seq_backend->key_off_v((short)v);
-            }
-            memset(&seq_voices[v], 0, sizeof(seq_voices[v]));
+    int retired = 0;
+    for (int v = 0; v < SEQ_TOTAL_VOICES; v++) {
+        SeqVoice *voice = &seq_voices[v];
+        if ((!voice->owned && !voice->effect_owned) || voice->vab_id != vab_id) {
+            continue;
         }
+        if (seq_backend && seq_backend->set_det_vvol) {
+            seq_backend->set_det_vvol((short)v, 0, 0);
+        }
+        if (seq_backend && seq_backend->key_off_v) {
+            seq_backend->key_off_v((short)v);
+        }
+        memset(voice, 0, sizeof(*voice));
+        retired = 1;
     }
-    if (vab_id >= 0 && vab_id < SEQ_MAX_VABS) {
-        seq_vab_mvol[vab_id] = SEQ_DEFAULT_VAB_MVOL;
+    if (retired && seq_backend && seq_backend->flush_tick) {
+        /* Silence the release tail before its SPU RAM can be reused. */
+        seq_backend->flush_tick();
     }
+    seq_vab_mvol[vab_id] = SEQ_DEFAULT_VAB_MVOL;
     seq_unlock();
 }
 
@@ -832,12 +851,12 @@ void vanillabtn_seq_set_stereo(int stereo) {
     seq_unlock();
 }
 
-void vanillabtn_seq_reserve_effect_voice(int voice) {
+void vanillabtn_seq_reserve_effect_voice(int voice, short vab_id) {
     if (voice >= 0 && voice < SEQ_TOTAL_VOICES) {
         seq_lock();
         memset(&seq_voices[voice], 0, sizeof(seq_voices[voice]));
-        /* The key-on reaches the SPU at the next libsnd flush. */
-        seq_voices[voice].effect_pending = 1;
+        seq_voices[voice].effect_owned = 1;
+        seq_voices[voice].vab_id = vab_id;
         seq_voices[voice].key_on_tick = seq_tick_counter;
         seq_unlock();
     }
@@ -855,7 +874,7 @@ int vanillabtn_seq_stop_effect_voice(int voice) {
         if (seq_backend->get_all_keys_status) {
             seq_backend->get_all_keys_status(status);
         }
-        if (seq_voices[voice].effect_pending || (status[voice] != 0 && status[voice] != 3)) {
+        if (seq_key_on_is_pending(&seq_voices[voice]) || (status[voice] != 0 && status[voice] != 3)) {
             stopped = seq_backend->key_off_v((short)voice) >= 0;
         }
     }
@@ -1129,7 +1148,8 @@ void vanillabtn_seq_vab_close(short vab_id) {
 
 void vanillabtn_seq_all_key_off(short mode) {
     Psyz_AudioLock();
-    memset(seq_voices, 0, sizeof(seq_voices));
+    /* libsnd's all-key-off leaves the reserved voices alone. */
+    memset(seq_voices, 0, SEQ_MAX_VOICES * sizeof(seq_voices[0]));
     SsUtAllKeyOff(mode);
     Psyz_AudioUnlock();
 }
