@@ -965,11 +965,12 @@ static int check_alternating_canvas_reads(void) {
     PutDispEnv(&display);
     SetDefDispEnv(&display, 0, SECOND_Y, DRAW_SIZE, DISPLAY_HEIGHT);
     PutDispEnv(&display);
-    select_mask(0);
 
     SetDefDrawEnv(&draw, 0, 0, DRAW_SIZE, DISPLAY_HEIGHT);
     PutDrawEnv(&draw);
+    select_mask(FORCE_MASK);
     draw_tile(TILE_ORIGIN, TILE_ORIGIN, RGB888_MAX, 0, 0, 0);
+    select_mask(0);
     SetDefDrawEnv(&draw, 0, SECOND_Y, DRAW_SIZE, DISPLAY_HEIGHT);
     PutDrawEnv(&draw);
     draw_tile(TILE_ORIGIN, TILE_ORIGIN, 0, RGB888_MAX, 0, 0);
@@ -981,7 +982,8 @@ static int check_alternating_canvas_reads(void) {
     u16 first[TILE_PIXELS], second[TILE_PIXELS];
     read_tile(FIRST_SAMPLE_X, SECOND_Y + TILE_ORIGIN, first);
     read_tile(FIRST_SAMPLE_X + TILE_SIZE, SECOND_Y + TILE_ORIGIN, second);
-    if (first[0] != rgb555(COLOR_MAX, 0, 0) || second[0] != rgb555(0, COLOR_MAX, 0)) {
+    if (first[0] != (PIXEL_MASK_BIT | rgb555(COLOR_MAX, 0, 0)) ||
+        second[0] != rgb555(0, COLOR_MAX, 0)) {
         fprintf(stderr, "alternating canvas reads produced %04x, %04x\n", first[0], second[0]);
         return 1;
     }

@@ -287,6 +287,29 @@ file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_sdl3_draw.h"
     CONTENT "#line 1 \"psyz/src/platform/sdl3_draw.h\"\n${gpu_draw}" @ONLY)
 patch_psyz_renderer(gpu_source "#include \"sdl3_draw.h\""
     "#include \"vanillabtn_sdl3_draw.h\"" "the draw header include")
+patch_psyz_renderer(gpu_source [=[static void Blit(SDL_GPUTexture* src, SDL_Rect s, SDL_GPUTexture* dst,
+                 SDL_Rect d, bool clear) {
+    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    if (!cmd || s.w <= 0 || s.h <= 0 || d.w <= 0 || d.h <= 0) {
+        return;
+    }]=] [=[static void CopyTextureRegion(SDL_GPUCopyPass* pass, SDL_GPUTexture* source,
+                              SDL_GPUTexture* destination, SDL_Rect area, SDL_Point origin);
+
+static void Blit(SDL_GPUTexture* src, SDL_Rect s, SDL_GPUTexture* dst,
+                 SDL_Rect d, bool present) {
+    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    if (!cmd || s.w <= 0 || s.h <= 0 || d.w <= 0 || d.h <= 0) {
+        return;
+    }
+    /* Internal VRAM and canvas surfaces share the same RGBA8 format. */
+    if (!present && s.w == d.w && s.h == d.h) {
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmd);
+        CopyTextureRegion(pass, src, dst, s, (SDL_Point){d.x, d.y});
+        SDL_EndGPUCopyPass(pass);
+        return;
+    }]=] "copy matching internal texture regions directly")
+patch_psyz_renderer(gpu_source ".load_op = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,"
+    ".load_op = present ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD," "clear the presentation target")
 patch_psyz_renderer_section(gpu_source "static SDL_Rect PendingBatchRect(void) {"
     "// makes VRAM up to date for readers outside of the draw path"
     [=[static SDL_Rect PendingBatchRect(void) {

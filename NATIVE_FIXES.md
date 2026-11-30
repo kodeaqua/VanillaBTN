@@ -642,6 +642,8 @@ Use repeated area transitions for the following measurements.
   - Texture reads flush pending draws only when their writes overlap the texture
     or palette. Only the sampled framebuffers sync to VRAM. A pixel test samples
     both buffers while the second one still has queued draws.
+  - Equal-size RGBA8 transfers between canvases and VRAM use GPU texture copies.
+    The two-framebuffer pixel test also checks that the VRAM mask bit survives.
 - [ ] **CPU thread ownership.** If profiling identifies costly decode work, measure
   queue latency as well as decode time. Load another area before a job completes;
   the late result must never install data in the new scene or stall the audio callback.
