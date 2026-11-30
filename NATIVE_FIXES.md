@@ -367,9 +367,17 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - Both draws restored the camera matrix, projection center, and 320×240 RGB555
   buffer layout. All 14 readbacks matched in nonblack pixel count, with 4,093
   pixels in each settled sample. Debug reported zero sanitizer errors.
-- The probe enters from area 80 and returns to area 57, whose sky fade sets
-  both background colors to RGB (0, 165, 213). The festival entry route and
-  PS1 gameplay comparison remain open. Local probe: `build/native/swimming-return`.
+- The direct probe enters from area 80 and returns to area 57, whose sky fade
+  sets both background colors to RGB (0, 165, 213).
+- The summer route loads area 57 on Summer 1 and places the player near Thomas.
+  Controller input starts event 414's race. After 1,687 minigame ticks, both
+  builds returned to area 57 and entered the results event 448 at 17:30.
+- Terrain returned after 27 frames. Both builds matched the opening camera
+  transforms, projection center, RGB555 buffer origins, and all 64 nonblack
+  pixel counts. Debug reported zero sanitizer errors.
+- Local probes are under `build/native/swimming-return` and
+  `build/native/swimming-festival`. The walk to the beach and the PS1 gameplay
+  comparison remain open.
 
 #### Dog race dialogue and return
 
