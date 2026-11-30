@@ -157,6 +157,7 @@ enum {
 
 typedef struct {
     double value[CLIP_ATTRIBUTES];
+    const ProjectedVertex *original;
 } ClipVertex;
 
 typedef struct {
@@ -187,6 +188,7 @@ static unsigned clip_triangle(ClipVertex points[CLIP_MAX_POINTS], const ModelCli
                     clipped[kept].value[j] =
                         outside->value[j] + ratio * (inside->value[j] - outside->value[j]);
                 }
+                clipped[kept].original = NULL;
                 ++kept;
             }
             if (after >= 0) {
@@ -202,6 +204,9 @@ static unsigned clip_triangle(ClipVertex points[CLIP_MAX_POINTS], const ModelCli
 }
 
 static ProjectedVertex clip_project(ClipVertex vertex) {
+    if (vertex.original && vertex.original->projection) {
+        return *vertex.original;
+    }
     const double z = vertex.value[CLIP_Z];
     const double scale = 1 << PROJECTION_FRACTION_BITS;
     const double x_coord =
@@ -250,6 +255,7 @@ size_t vanillabtn_clip_model_tmd(const SVECTOR *vertices, unsigned vertex_count,
         {0, 1, -fmax(top - 1, SCREEN_COORD_MIN), 0},
         {0, -1, fmin(top + draw->clip.h, SCREEN_COORD_MAX), 0},
     };
+    const ProjectedVertex *original = projected_fifo + MAX_POLYGON_VERTICES - corners;
     ClipVertex transformed[MAX_POLYGON_VERTICES] = {0};
     for (unsigned i = 0; i < corners; ++i) {
         u16 index;
@@ -258,6 +264,7 @@ size_t vanillabtn_clip_model_tmd(const SVECTOR *vertices, unsigned vertex_count,
             return 0;
         }
         const SVECTOR *v = &vertices[index];
+        transformed[i].original = &original[i];
         double *p = transformed[i].value;
         for (unsigned axis = 0; axis < 3; ++axis) {
             const short *row = matrix.m[axis];

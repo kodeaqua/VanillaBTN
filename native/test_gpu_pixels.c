@@ -966,7 +966,18 @@ static void set_test_projection(void) {
     SetGeomScreen(SCREEN_DISTANCE);
 }
 
+static void copy_test_model_packet(const OT_TYPE *packet, u_long *words, unsigned count) {
+    const u8 *payload = (const u8 *)(packet + 1);
+    for (unsigned i = 0; i < count; ++i) {
+        u32 word;
+        memcpy(&word, payload + i * sizeof(word), sizeof(word));
+        words[i] = word;
+    }
+    vanillabtn_queue_projection(packet, words, count);
+}
+
 static int check_clipped_model(void) {
+    enum { FLAT_WORDS = 4, TEXTURED_WORDS = 7, CORNER_COUNT = 3 };
     enum {
         TEX_X = 64, TEX_Y = 256, TEXELS = 8, FAR_V = 7, INSIDE_X = 42, INSIDE_Y = 58,
         EXPECTED_V = 4, PACKET_SPACE = 256, COLOR_NEUTRAL = 0x00808080,
@@ -989,13 +1000,42 @@ static int check_clipped_model(void) {
     const u32 source[] = {
         0x25010000, 0, page << 16 | FAR_V << 8, FAR_V << 8, COLOR_NEUTRAL, 0x00010000, 2,
     };
-    const SVECTOR vertices[] = {{0, -8, 64, 0}, {48, 36, 256, 0}, {-12, 36, 256, 0}};
+    SVECTOR vertices[] = {{0, -8, 64, 0}, {45, 34, 240, 0}, {-15, 34, 240, 0}};
+    POLY_F3 neighbor = {0};
+    SetPolyF3(&neighbor);
+    Psyz_GteLdv3(&vertices[1], &vertices[2], &vertices[1]);
+    Psyz_GteRtpt();
+    Psyz_GteStsxy3F3(&neighbor);
+    vanillabtn_tag_projected_model((OT_TYPE *)&neighbor);
+    u_long normal[FLAT_WORDS];
+    copy_test_model_packet((OT_TYPE *)&neighbor, normal, FLAT_WORDS);
+
+    Psyz_GteLdv3(&vertices[0], &vertices[1], &vertices[2]);
+    Psyz_GteRtpt();
     _Alignas(OT_TYPE) u8 packets[PACKET_SPACE];
     OT_TYPE slot;
     ClearOTagR(&slot, 1);
     if (!vanillabtn_clip_model_tmd(vertices, SDL_arraysize(vertices), (const u8 *)source, &draw,
                                   &slot, packets, sizeof(packets))) {
         fputs("near-plane clipping dropped a visible textured triangle\n", stderr);
+        return 1;
+    }
+    bool shared[2] = {false};
+    for (const OT_TYPE *packet = nextPrim(&slot);;) {
+        u_long words[TEXTURED_WORDS];
+        copy_test_model_packet(packet, words, TEXTURED_WORDS);
+        for (unsigned i = 0; i < CORNER_COUNT; ++i) {
+            const u_long corner = words[1 + 2 * i];
+            shared[0] |= corner == normal[1];
+            shared[1] |= corner == normal[2];
+        }
+        if (isendprim(packet)) {
+            break;
+        }
+        packet = nextPrim(packet);
+    }
+    if (!shared[0] || !shared[1]) {
+        fputs("near-plane clipping moved the edge shared with the unclipped mesh\n", stderr);
         return 1;
     }
     DrawOTag(&slot);
@@ -1149,13 +1189,7 @@ static int check_gte_near_plane(void) {
 }
 
 static void copy_test_triangle(POLY_F3 *triangle, u_long words[4]) {
-    const u8 *payload = (const u8 *)triangle + sizeof(OT_TYPE);
-    for (unsigned i = 0; i < 4; ++i) {
-        u32 word;
-        memcpy(&word, payload + i * sizeof(word), sizeof(word));
-        words[i] = word;
-    }
-    vanillabtn_queue_projection((const OT_TYPE *)triangle, words, 4);
+    copy_test_model_packet((const OT_TYPE *)triangle, words, 4);
 }
 
 static int check_subpixel_model_winding(void) {

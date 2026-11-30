@@ -7,11 +7,16 @@ file(READ "${gte_path}" projection_gte)
 string(REPLACE "\r\n" "\n" projection_gte "${projection_gte}")
 patch_psyz_renderer(projection_gte "if (dq_m < 0 || dq_m > 0x1000000)"
     "if (dq_m < 0 || (dq_m >> 12) > 0x1000)" "check depth-cue saturation after truncation")
+patch_psyz_renderer(projection_gte "        int rv_x = (x), rv_y = (y), rv_z = (z);"
+    [=[        const unsigned rv_prior_flags = (f);                                \
+        (f) = 0;                                                              \
+        int rv_x = (x), rv_y = (y), rv_z = (z);]=] "track flags for each projected vertex")
 patch_psyz_renderer(projection_gte "SAT_FLAG(sy, sy, -0x400, 0x3FF, FLAG_SY2_SAT, f);"
     [=[SAT_FLAG(sy, sy, -0x400, 0x3FF, FLAG_SY2_SAT, f);                           \
         vanillabtn_capture_projection(sx, sy, sz, div, ir1, ir2,                   \
             !((f) & (FLAG_DIV_OVF | FLAG_SX2_SAT | FLAG_SY2_SAT |                  \
-                     FLAG_IR1_SAT | FLAG_IR2_SAT | FLAG_SZ3_OTZ_SAT)));]=] "GTE projection fractions")
+                     FLAG_IR1_SAT | FLAG_IR2_SAT | FLAG_SZ3_OTZ_SAT)));            \
+        (f) |= rv_prior_flags;]=] "capture vertex precision and restore accumulated GTE flags")
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/libgte_projection.c"
     CONTENT "#include \"geometry_precision.h\"\n#line 1 \"psyz/src/psyz/libgte.c\"\n${projection_gte}"
     @ONLY)
