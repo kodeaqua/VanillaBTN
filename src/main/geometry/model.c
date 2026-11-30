@@ -144,8 +144,8 @@ static VECTOR view_direction;
 #ifndef MODEL_FACE_CULLED
 #define MODEL_FACE_CULLED(winding) ((winding) <= 0)
 #endif
-#ifndef MODEL_RECOVER_NEAR
-#define MODEL_RECOVER_NEAR(flags, fourth) ((void)0)
+#ifndef MODEL_RECOVER_CLIPPED
+#define MODEL_RECOVER_CLIPPED(flags, fourth) ((void)0)
 #endif
 #ifdef __psyz
 /* Source TMD words retain their disc offsets. Only the GPU packet header grows. */
@@ -575,8 +575,8 @@ static s32 model_point_in_frustum(SVECTOR *pos) {
 }
 
 #ifdef VANILLABTN_MODEL_PROJECTION
-static u8 *model_recover_near_tmd(FrameState *frame, u8 *out, const TmdObject *object,
-                                  const SVECTOR *verts, const u8 *source, SVECTOR *fourth) {
+static u8 *model_recover_clipped_tmd(FrameState *frame, u8 *out, const TmdObject *object,
+                                     const SVECTOR *verts, const u8 *source, SVECTOR *fourth) {
     enum { TMD_QUAD = 8, TMD_NO_DEPTH_BIAS = 0x80, TMD_RAISE_DEPTH = 0x40 };
     const ptrdiff_t used = out - frame->primStart;
     if (used < 0 || used >= frame->primSize) {
@@ -655,7 +655,7 @@ loopF3:
         PRIM_WORD(out, 0x4) = PACKET_WORD(source, 0x4);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopF3;
         }
         gte_nclip_b();
@@ -704,7 +704,7 @@ loopG3:
         PRIM_WORD(out, 0xC) = PACKET_WORD(source, 0x8);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopG3;
         }
         gte_nclip_b();
@@ -754,7 +754,7 @@ loopFT3:
         PRIM_WORD(out, 0x14) = PACKET_WORD(source, 0x8);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopFT3;
         }
         gte_nclip_b();
@@ -805,7 +805,7 @@ loopGT3:
         PRIM_WORD(out, 0x10) = PACKET_WORD(source, 0x14);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopGT3;
         }
         gte_nclip_b();
@@ -857,7 +857,7 @@ loopF4:
         PRIM_WORD(out, 0x4) = PACKET_WORD(source, 0x4);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, &verts[PACKET_HALF(source, 0xE)]);
+            MODEL_RECOVER_CLIPPED(depth, &verts[PACKET_HALF(source, 0xE)]);
             goto loopF4;
         }
         gte_nclip_b();
@@ -871,7 +871,7 @@ loopF4:
         PRIM_CODE(out) = 0x28 | ((header >> 24) & 2);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopF4;
         }
         gte_stsxy(&PRIM_WORD(out, 0x14));
@@ -915,7 +915,7 @@ loopG4:
         PRIM_WORD(out, 0xC) = PACKET_WORD(source, 0x8);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, &verts[PACKET_HALF(source, 0x1A)]);
+            MODEL_RECOVER_CLIPPED(depth, &verts[PACKET_HALF(source, 0x1A)]);
             goto loopG4;
         }
         gte_nclip_b();
@@ -930,7 +930,7 @@ loopG4:
         PRIM_WORD(out, 0x1C) = PACKET_WORD(source, 0x10);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopG4;
         }
         gte_stsxy(&PRIM_WORD(out, 0x20));
@@ -975,7 +975,7 @@ loopFT4:
         PRIM_WORD(out, 0xC) = PACKET_WORD(source, 0x4);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, &verts[PACKET_HALF(source, 0x1E)]);
+            MODEL_RECOVER_CLIPPED(depth, &verts[PACKET_HALF(source, 0x1E)]);
             goto loopFT4;
         }
         gte_nclip_b();
@@ -990,7 +990,7 @@ loopFT4:
         PRIM_WORD(out, 0x24) = PACKET_WORD(source, 0x10);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopFT4;
         }
         gte_stsxy(&PRIM_WORD(out, 0x20));
@@ -1036,7 +1036,7 @@ loopGT4:
         PRIM_WORD(out, 0x10) = PACKET_WORD(source, 0x18);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, &verts[PACKET_HALF(source, 0x2A)]);
+            MODEL_RECOVER_CLIPPED(depth, &verts[PACKET_HALF(source, 0x2A)]);
             goto loopGT4;
         }
         gte_nclip_b();
@@ -1051,7 +1051,7 @@ loopGT4:
         PRIM_WORD(out, 0x28) = PACKET_WORD(source, 0x20);
         gte_stflg(&depth);
         if (depth < 0) {
-            MODEL_RECOVER_NEAR(depth, NULL);
+            MODEL_RECOVER_CLIPPED(depth, NULL);
             goto loopGT4;
         }
         gte_stsxy(&PRIM_WORD(out, 0x2C));

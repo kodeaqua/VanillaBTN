@@ -221,6 +221,9 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - [x] **Clip near-plane crossings.** Native TMD draws clip at the first depth
   where GTE division succeeds. D3D12 and Vulkan readback check the visible portion
   of a textured triangle and its interpolated UVs at a clipped edge.
+- [x] **Retain screen-edge fragments.** Native TMD draws clip to the draw area
+  when a projected X or Y saturates. The pixel fixture keeps the lower-right
+  portion of a triangle that crosses both edges.
 - [ ] **Check GTE saturation and lighting.** Compare screen coordinates, depth, flags,
   and depth-cue color for near-plane, offscreen, and high-intensity inputs used by the
   game. Keep the arithmetic that controls gameplay in parity when increasing draw precision.

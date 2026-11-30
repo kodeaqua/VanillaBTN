@@ -144,11 +144,10 @@ function(vanillabtn_attach_model_projection)
         CONTENT "#include \"geometry_precision.h\"
 #define MODEL_FACE_CULLED(winding) (!vanillabtn_model_is_front_facing(winding))
 #define VANILLABTN_MODEL_PROJECTION 1
-enum { GTE_DIVIDE_OVERFLOW = 1 << 17 };
-#define MODEL_RECOVER_NEAR(flags, fourth) \\
+#define MODEL_RECOVER_CLIPPED(flags, fourth) \\
     do { \\
-        if ((flags) & GTE_DIVIDE_OVERFLOW) { \\
-            prim = model_recover_near_tmd(model_frame, prim, object, verts, source, fourth); \\
+        if (vanillabtn_model_needs_clipping(flags)) { \\
+            prim = model_recover_clipped_tmd(model_frame, prim, object, verts, source, fourth); \\
         } \\
     } while (0)
 #line 1 \"src/main/geometry/model.c\"
