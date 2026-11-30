@@ -966,6 +966,51 @@ static void set_test_projection(void) {
     SetGeomScreen(SCREEN_DISTANCE);
 }
 
+static int check_clipped_model(void) {
+    enum {
+        TEX_X = 64, TEX_Y = 256, TEXELS = 8, FAR_V = 7, INSIDE_X = 42, INSIDE_Y = 58,
+        EXPECTED_V = 4, PACKET_SPACE = 256, COLOR_NEUTRAL = 0x00808080,
+    };
+    set_test_projection();
+    select_mask(0);
+    select_draw_mode(0, 0);
+    DRAWENV draw;
+    SetDefDrawEnv(&draw, 0, 0, DRAW_SIZE, DRAW_SIZE);
+    ClearImage(&draw.clip, 0, 0, 0);
+    RECT texture = {TEX_X, TEX_Y, 1, TEXELS};
+    u16 colors[TEXELS];
+    for (unsigned i = 0; i < TEXELS; ++i) {
+        colors[i] = (u16)rgb555(i + 1, 0, 0);
+    }
+    u_long transfer[TEXELS * sizeof(u16) / sizeof(u_long)];
+    memcpy(transfer, colors, sizeof(colors));
+    LoadImage(&texture, transfer);
+    const u32 page = GetTPage(DIRECT_COLOR_TEXTURE, 0, TEX_X, TEX_Y);
+    const u32 source[] = {
+        0x25010000, 0, page << 16 | FAR_V << 8, FAR_V << 8, COLOR_NEUTRAL, 0x00010000, 2,
+    };
+    const SVECTOR vertices[] = {{0, -8, 64, 0}, {48, 36, 256, 0}, {-12, 36, 256, 0}};
+    _Alignas(OT_TYPE) u8 packets[PACKET_SPACE];
+    OT_TYPE slot;
+    ClearOTagR(&slot, 1);
+    if (!vanillabtn_clip_model_tmd(vertices, SDL_arraysize(vertices), (const u8 *)source, &draw,
+                                  &slot, packets, sizeof(packets))) {
+        fputs("near-plane clipping dropped a visible textured triangle\n", stderr);
+        return 1;
+    }
+    DrawOTag(&slot);
+
+    u16 sample[TILE_PIXELS], outside[TILE_PIXELS];
+    read_tile(INSIDE_X, INSIDE_Y, sample);
+    read_tile(INSIDE_X, TILE_ORIGIN, outside);
+    if (sample[0] != colors[EXPECTED_V] || outside[0] != 0) {
+        fprintf(stderr, "clipped model: got %04x, %04x; expected %04x, 0000\n",
+                sample[0], outside[0], colors[EXPECTED_V]);
+        return 1;
+    }
+    return 0;
+}
+
 static int check_gte_near_plane(void) {
     enum {
         DIV_OVERFLOW = 1u << 17,
@@ -1944,6 +1989,7 @@ int main(void) {
     failures += check_clear_draw_order();
     failures += check_copy_visibility();
     failures += check_gte_near_plane();
+    failures += check_clipped_model();
     failures += check_projection_transport();
     failures += check_subpixel_model_winding();
     failures += check_subpixel_model_draw();

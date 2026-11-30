@@ -10,14 +10,16 @@ diff --git a/psyz/src/platform/shaders/psx.vert.glsl b/psyz/src/platform/shaders
  layout(location = 2) flat out uint tpage;
  layout(location = 3) flat out uint clut;
  // Pre-computed pixel shader parameters
-@@ -39,7 +39,9 @@
+@@ -39,7 +39,11 @@
      uint texWord = tex.w;
      tpage = texWord & 0x1FFu;
      dither = (texWord & 0x4000u) != 0u ? 1u : 0u;
 -    rawUV = vec2(tex.xy) + shift - halfPixel;
 +    // Use unit weight for untagged packets so screen-space UVs stay affine.
 +    float weight = 1.0 / max(float(projection >> 16u), 1.0);
-+    weightedUV = vec3((vec2(tex.xy) + shift - halfPixel) * weight, weight);
++    // Projected model UVs carry eight fractional bits.
++    vec2 uv = vec2(tex.xy) / (projection != 0u ? 256.0 : 1.0);
++    weightedUV = vec3((uv + shift - halfPixel) * weight, weight);
      // Determine texture mode and pre-compute parameters
      subPixelMask = 0u;
      texelShift = 0u;

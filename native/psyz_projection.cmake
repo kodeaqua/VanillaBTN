@@ -101,6 +101,13 @@ patch_psyz_renderer(gpu_draw "    unsigned int twin;"
 patch_psyz_renderer(gpu_draw "    v->x = s11(((short*)packet)[0]);"
     "    v->projection = (u32)(*packet >> 32);\n    v->x = s11(((short*)packet)[0]);"
     "decode projection from the copied polygon coordinate")
+patch_psyz_renderer(gpu_draw "        v->v = ((u8*)packet)[1];"
+    [=[        v->v = ((u8*)packet)[1];
+        if (v->projection) {
+            u16 fractional_uv = (u16)(*packet >> 32);
+            v->u = (v->u << 8) | (fractional_uv & 255);
+            v->v = (v->v << 8) | (fractional_uv >> 8);
+        }]=] "keep fractional UVs on clipped model edges")
 patch_psyz_renderer(gpu_source "#include \"vanillabtn_sdl3_common.h\""
     "#include \"vanillabtn_sdl3_common.h\"\n#include \"geometry_precision.h\"" "projection declarations")
 patch_psyz_renderer(gpu_source "         .offset = offsetof(Vertex, twin)},"
@@ -131,6 +138,14 @@ function(vanillabtn_attach_model_projection)
     file(CONFIGURE OUTPUT "${native_model}"
         CONTENT "#include \"geometry_precision.h\"
 #define MODEL_FACE_CULLED(winding) (!vanillabtn_model_is_front_facing(winding))
+#define VANILLABTN_MODEL_PROJECTION 1
+enum { GTE_DIVIDE_OVERFLOW = 1 << 17 };
+#define MODEL_RECOVER_NEAR(flags, fourth) \\
+    do { \\
+        if ((flags) & GTE_DIVIDE_OVERFLOW) { \\
+            prim = model_recover_near_tmd(model_frame, prim, object, verts, source, fourth); \\
+        } \\
+    } while (0)
 #line 1 \"src/main/geometry/model.c\"
 ${model_source}"
         @ONLY)
