@@ -37,19 +37,46 @@ _Alignas(Uint32) static const unsigned char @symbol@[] = { @shader_bytes@ };
     endforeach()
 endforeach()
 
-# Test the part of the texture or palette that continues on the left of VRAM.
-set(texture_overlap [=[    return OverlapsDirtyCanvas(page, pending) ||
-           (bpp < 2 && OverlapsDirtyCanvas(pal, pending));]=])
-set(wrapped_overlap [=[    if (OverlapsDirtyCanvas(page, pending) ||
-        (bpp < 2 && OverlapsDirtyCanvas(pal, pending))) {
+# Texture reads only depend on the pending draws and canvases that they overlap.
+patch_psyz_renderer_section(sdl3_common "static bool OverlapsDirtyCanvas("
+    "static inline u_char To15BitChannel" "" "separate texture reads from dirty regions")
+patch_psyz_renderer_section(sdl3_common "static bool PrimSamplesDirtyFb("
+    "static double GetElapsedMicroseconds(" [=[typedef struct {
+    SDL_Rect page, palette;
+} TextureReads;
+
+static TextureReads GetTextureReads(const u_long* packet, int words, bool polygon, bool gouraud,
+                                    u16 cur_tpage) {
+    const int page_word = gouraud ? 5 : 4;
+    if (words <= (polygon ? page_word : 2)) {
+        return (TextureReads){0};
+    }
+    const u16 clut = (u16)(packet[2] >> 16);
+    const u16 tpage = polygon ? (u16)(packet[page_word] >> 16) : cur_tpage;
+    const int format = MIN((tpage >> 7) & 3, 2);
+    return (TextureReads){
+        .page = {(tpage & 15) * 64, ((tpage >> 4) & 1) * 256, 64 << format, 256},
+        .palette = format < 2
+                       ? (SDL_Rect){(clut & 63) * 16, (clut >> 6) & 511, format ? 256 : 16, 1}
+                       : (SDL_Rect){0},
+    };
+}
+
+static bool WrappedTextureRectIntersects(SDL_Rect source, const SDL_Rect* written) {
+    if (SDL_HasRectIntersection(&source, written)) {
         return true;
     }
-    page.x -= VRAM_W;
-    pal.x -= VRAM_W;
-    return (page.x + page.w > 0 && OverlapsDirtyCanvas(page, pending)) ||
-           (bpp < 2 && pal.x + pal.w > 0 && OverlapsDirtyCanvas(pal, pending));]=])
-patch_psyz_renderer(sdl3_common "${texture_overlap}" "${wrapped_overlap}"
-    "wrapped texture dependencies")
+    source.x -= VRAM_W;
+    return source.x + source.w > 0 && SDL_HasRectIntersection(&source, written);
+}
+
+static bool TextureReadsIntersect(const TextureReads* reads, SDL_Rect written) {
+    return written.w > 0 && written.h > 0 &&
+           (WrappedTextureRectIntersects(reads->page, &written) ||
+            WrappedTextureRectIntersects(reads->palette, &written));
+}
+
+]=] "identify wrapped texture read regions")
 
 # Raw textured polygons copy RGB555 texels without shading or dithering.
 patch_psyz_renderer(sdl3_common "(isGouraud || (isTextured && isShadeTex))"
@@ -279,6 +306,23 @@ patch_psyz_renderer_section(gpu_source "static SDL_Rect PendingBatchRect(void) {
 }
 
 ]=] "test framebuffer dependencies against the pending draw bounds")
+patch_psyz_renderer(gpu_source [=[    if (isTextured && PrimSamplesDirtyFb(packets, max_len, isPoly, isGouraud,
+                                         cur_tpage, PendingBatchRect())) {
+        Draw_FlushBuffer();
+        SyncDirtyCanvases(NULL);
+    }]=] [=[    if (isTextured) {
+        const TextureReads reads =
+            GetTextureReads(packets, max_len, isPoly, isGouraud, cur_tpage);
+        if (TextureReadsIntersect(&reads, PendingBatchRect())) {
+            Draw_FlushBuffer();
+        }
+        /* Earlier draws already synchronized the textures and palettes they sample. */
+        for (int i = 0; i < fb_origin_count; ++i) {
+            if (TextureReadsIntersect(&reads, canvas_dirty[i])) {
+                SyncCanvasToVram(i);
+            }
+        }
+    }]=] "publish only the framebuffers sampled by the next draw")
 patch_psyz_renderer(gpu_source [=[static void SyncScaledVramToNative(void) {
     if (internal_res <= 1 || !scaled_vram_render) {
         return;

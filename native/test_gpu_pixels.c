@@ -952,6 +952,42 @@ static int check_copy_visibility(void) {
     return check_texture(SAMPLE_X, rgb555(COLOR_MAX, 0, 0), "same-frame copy");
 }
 
+static int check_alternating_canvas_reads(void) {
+    enum { DISPLAY_HEIGHT = 240, SECOND_Y = 256, FIRST_SAMPLE_X = 80 };
+    DISPENV display;
+    DRAWENV draw;
+    if (Psyz_VideoSetResolution((PsyzSize){DRAW_SIZE, DISPLAY_HEIGHT}) != 0 ||
+        Psyz_VideoSetInternalResolution(1) != 0) {
+        fputs("Could not configure two framebuffers\n", stderr);
+        return 1;
+    }
+    SetDefDispEnv(&display, 0, 0, DRAW_SIZE, DISPLAY_HEIGHT);
+    PutDispEnv(&display);
+    SetDefDispEnv(&display, 0, SECOND_Y, DRAW_SIZE, DISPLAY_HEIGHT);
+    PutDispEnv(&display);
+    select_mask(0);
+
+    SetDefDrawEnv(&draw, 0, 0, DRAW_SIZE, DISPLAY_HEIGHT);
+    PutDrawEnv(&draw);
+    draw_tile(TILE_ORIGIN, TILE_ORIGIN, RGB888_MAX, 0, 0, 0);
+    SetDefDrawEnv(&draw, 0, SECOND_Y, DRAW_SIZE, DISPLAY_HEIGHT);
+    PutDrawEnv(&draw);
+    draw_tile(TILE_ORIGIN, TILE_ORIGIN, 0, RGB888_MAX, 0, 0);
+    select_draw_mode(getTPage(DIRECT_COLOR_TEXTURE, 0, 0, 0), 0);
+    sample_texture(FIRST_SAMPLE_X, 0, TILE_ORIGIN, TILE_ORIGIN);
+    select_draw_mode(getTPage(DIRECT_COLOR_TEXTURE, 0, 0, SECOND_Y), 0);
+    sample_texture(FIRST_SAMPLE_X + TILE_SIZE, 0, TILE_ORIGIN, TILE_ORIGIN);
+
+    u16 first[TILE_PIXELS], second[TILE_PIXELS];
+    read_tile(FIRST_SAMPLE_X, SECOND_Y + TILE_ORIGIN, first);
+    read_tile(FIRST_SAMPLE_X + TILE_SIZE, SECOND_Y + TILE_ORIGIN, second);
+    if (first[0] != rgb555(COLOR_MAX, 0, 0) || second[0] != rgb555(0, COLOR_MAX, 0)) {
+        fprintf(stderr, "alternating canvas reads produced %04x, %04x\n", first[0], second[0]);
+        return 1;
+    }
+    return 0;
+}
+
 static int check_clut_visibility(void) {
     enum {
         TEXTURE_X = 128,
@@ -2232,5 +2268,6 @@ int main(void) {
     failures += check_signed_draw_offsets();
     failures += check_queued_texture_uploads();
     failures += check_mesh_upload_wrap();
+    failures += check_alternating_canvas_reads();
     return failures != 0;
 }

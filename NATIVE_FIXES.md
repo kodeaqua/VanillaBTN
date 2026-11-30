@@ -639,6 +639,9 @@ Use repeated area transitions for the following measurements.
   - Texture dependencies and VRAM sync use the queued geometry bounds on the
     unit draw grid. A 2× pixel test checks that changing the draw area preserves
     the previous batch's pixels in native VRAM.
+  - Texture reads flush pending draws only when their writes overlap the texture
+    or palette. Only the sampled framebuffers sync to VRAM. A pixel test samples
+    both buffers while the second one still has queued draws.
 - [ ] **CPU thread ownership.** If profiling identifies costly decode work, measure
   queue latency as well as decode time. Load another area before a job completes;
   the late result must never install data in the new scene or stall the audio callback.
