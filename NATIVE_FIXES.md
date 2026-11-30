@@ -372,6 +372,23 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   both background colors to RGB (0, 165, 213). The festival entry route and
   PS1 gameplay comparison remain open. Local probe: `build/native/swimming-return`.
 
+#### Dog race dialogue and return
+
+- The direct dog race replay stalled before the race. The dialogue inserted
+  an unterminated farm name from the demo state. AddressSanitizer later caught
+  a write past the frame workspace as the text kept drawing.
+- Native farm initialization now gives the player, farm, and dog empty names
+  terminated with `TEXT_END`. These are the three names normally set by the
+  title prompts. The matching PS1 build passed all 17 files.
+- The direct replay seeds a trained dog and uses controller input to reach
+  the finish. The race took 642 ticks to start its exit fade in both builds.
+  The introductory text ran with the host frame limiter off in this probe.
+- Both builds restored the farm camera and both RGB555 buffers. The first
+  terrain draw followed the return request by 27 frames. All 14 nonblack
+  pixel counts matched. Debug reported zero sanitizer errors.
+- Local probe: `build/native/dog-return`. The festival entry route and PS1
+  gameplay comparison remain open.
+
 ### Texture sampling, rasterization, and display
 
 Trace producers in [anim.c](src/main/graphics/anim.c), [texture_pack.c](src/main/graphics/texture_pack.c),

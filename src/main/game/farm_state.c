@@ -6,6 +6,9 @@
 #include "main.h"
 #include "overlay_regions.h"
 #include "pad.h"
+#ifdef __psyz
+#include "text.h"
+#endif
 
 FarmState game_state;
 FarmLoadArea farm_area;
@@ -28,6 +31,10 @@ void farm_state_init(void) {
     farm_area.loadWindow = overlay_region_table[OVERLAY_LOW] + rounded;
     farm_area.sectionBuffer = farm_area.loadWindow + FARM_IMAGE_SIZE;
 #ifdef __psyz
+    /* Demo and debug entry skip the title's three name prompts. */
+    game_state.player.name[0] = TEXT_END;
+    game_state.progress.estate.farmName[0] = TEXT_END;
+    game_state.animals.dog.actor.name[0] = TEXT_END;
     /* PS1 tolerates NULL dereference in scene_resolve_selection before first section load. */
     farm_area.mode.data = &farm_area.mode.script;
     farm_area.mode.previous = &farm_area.mode.previousHead;
