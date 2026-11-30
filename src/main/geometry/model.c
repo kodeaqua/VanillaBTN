@@ -141,6 +141,9 @@ static VECTOR view_direction;
 
 #define PACKET_WORD(p, off) (*(u32 *)((p) + (off)))
 #define PACKET_HALF(p, off) (*(u16 *)((p) + (off)))
+#ifndef MODEL_FACE_CULLED
+#define MODEL_FACE_CULLED(winding) ((winding) <= 0)
+#endif
 #ifdef __psyz
 /* Source TMD words retain their disc offsets. Only the GPU packet header grows. */
 #define PRIM_HEADER_DELTA (offsetof(POLY_F3, r0) - sizeof(u32))
@@ -621,7 +624,7 @@ loopF3:
         gte_nclip_b();
         PRIM_CODE(out) = 0x20 | ((header >> 24) & 2);
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopF3;
         }
         gte_stsxy3_f3(out);
@@ -669,7 +672,7 @@ loopG3:
         gte_nclip_b();
         PRIM_WORD(out, 0x14) = PACKET_WORD(source, 0xC);
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopG3;
         }
         gte_stsxy3_g3(out);
@@ -718,7 +721,7 @@ loopFT3:
         gte_nclip_b();
         PRIM_WORD(out, 0x1C) = PACKET_WORD(source, 0xC);
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopFT3;
         }
         gte_stsxy3_ft3(out);
@@ -768,7 +771,7 @@ loopGT3:
         gte_nclip_b();
         PRIM_WORD(out, 0x1C) = PACKET_WORD(source, 0x18);
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopGT3;
         }
         gte_stsxy3_gt3(out);
@@ -818,7 +821,7 @@ loopF4:
         }
         gte_nclip_b();
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopF4;
         }
         gte_stsxy3_f4(out);
@@ -875,7 +878,7 @@ loopG4:
         gte_nclip_b();
         PRIM_WORD(out, 0x14) = PACKET_WORD(source, 0xC);
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopG4;
         }
         gte_stsxy3_g4(out);
@@ -933,7 +936,7 @@ loopFT4:
         gte_nclip_b();
         PRIM_WORD(out, 0x1C) = PACKET_WORD(source, 0xC);
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopFT4;
         }
         gte_stsxy3_ft4(out);
@@ -992,7 +995,7 @@ loopGT4:
         gte_nclip_b();
         PRIM_WORD(out, 0x1C) = PACKET_WORD(source, 0x1C);
         gte_stopz(&depth);
-        if (depth <= 0) {
+        if (MODEL_FACE_CULLED(depth)) {
             goto loopGT4;
         }
         gte_stsxy3_gt4(out);

@@ -139,7 +139,10 @@ function(vanillabtn_attach_model_projection)
         "attach projection metadata to linked model packets")
     set(native_model "${psyz_gpu_build}/model_projection.c")
     file(CONFIGURE OUTPUT "${native_model}"
-        CONTENT "#include \"geometry_precision.h\"\n#line 1 \"src/main/geometry/model.c\"\n${model_source}"
+        CONTENT "#include \"geometry_precision.h\"
+#define MODEL_FACE_CULLED(winding) (!vanillabtn_model_is_front_facing(winding))
+#line 1 \"src/main/geometry/model.c\"
+${model_source}"
         @ONLY)
     get_target_property(model_sources vanillabtn SOURCES)
     if(NOT model_path IN_LIST model_sources)

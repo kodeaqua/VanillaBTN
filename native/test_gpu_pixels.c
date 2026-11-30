@@ -1113,6 +1113,31 @@ static void copy_test_triangle(POLY_F3 *triangle, u_long words[4]) {
     vanillabtn_queue_projection((const OT_TYPE *)triangle, words, 4);
 }
 
+static int check_subpixel_model_winding(void) {
+    enum { DEPTH = 1024 };
+    SVECTOR origin = {0, 0, DEPTH, 0}, right = {3, 0, DEPTH, 0}, bottom = {0, 4, DEPTH, 0};
+    set_test_projection();
+    Psyz_GteLdv3(&origin, &right, &bottom);
+    Psyz_GteRtpt();
+    Psyz_GteNclip();
+    int winding;
+    Psyz_GteStopz(&winding);
+    if (winding != 0 || !vanillabtn_model_is_front_facing(winding)) {
+        fputs("Subpixel model winding lost a front-facing triangle\n", stderr);
+        return 1;
+    }
+
+    Psyz_GteLdv3(&origin, &bottom, &right);
+    Psyz_GteRtpt();
+    Psyz_GteNclip();
+    Psyz_GteStopz(&winding);
+    if (winding != 0 || vanillabtn_model_is_front_facing(winding)) {
+        fputs("Subpixel model winding accepted a back-facing triangle\n", stderr);
+        return 1;
+    }
+    return 0;
+}
+
 static int check_projection_transport(void) {
     enum { NEAR_Z = 1024, FAR_Z = NEAR_Z * 2, CLOSE_Z = 64, WORD_BITS = 32 };
     SVECTOR points[] = {
@@ -1920,6 +1945,7 @@ int main(void) {
     failures += check_copy_visibility();
     failures += check_gte_near_plane();
     failures += check_projection_transport();
+    failures += check_subpixel_model_winding();
     failures += check_subpixel_model_draw();
     failures += check_integer_quad_seams();
     failures += check_perspective_model_uv();
