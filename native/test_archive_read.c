@@ -4,8 +4,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <libspu.h>
 #include <psyz/audio.h>
 #include <psyz/cd.h>
+#include <psyz/spu.h>
 #include "afile.h"
 #include "cd_audio.h"
 #include "farm_state.h"
@@ -42,6 +44,34 @@ static void check_xa_location(int sector) {
     assert(reply[5] == position.minute && reply[6] == position.second && reply[7] == position.sector);
 }
 
+static void check_xa_mixer_handoff(CdlLOC *start) {
+    enum { FRAMES = 32, MAX_VOLUME = 0x3fff };
+    short samples[FRAMES * 2];
+    SpuCommonAttr volume = {
+        .mask = SPU_COMMON_MVOLL | SPU_COMMON_MVOLR | SPU_COMMON_CDVOLL | SPU_COMMON_CDVOLR |
+                SPU_COMMON_CDMIX,
+        .mvol = {MAX_VOLUME, MAX_VOLUME},
+        .cd = {.volume = {MAX_VOLUME, MAX_VOLUME}, .mix = 1},
+    };
+    SpuSetCommonAttr(&volume);
+    unsigned char filter[] = {1, 0};
+    assert(CdControlB(CdlSetfilter, filter, NULL) == 1);
+    assert(CdControl(CdlReadS, (unsigned char *)start, NULL) == 1);
+    Psyz_SpuPullSamples(samples, FRAMES);
+    const short first = samples[FRAMES * 2 - 1];
+    assert(first > 0);
+
+    filter[1] = 1;
+    assert(CdControlB(CdlSetfilter, filter, NULL) == 1);
+    assert(CdControl(CdlReadS, (unsigned char *)start, NULL) == 1);
+    Psyz_SpuPullSamples(samples, FRAMES);
+    assert(samples[FRAMES * 2 - 1] > 0 && samples[FRAMES * 2 - 1] < first);
+
+    assert(CdStandby() == 1);
+    Psyz_SpuPullSamples(samples, FRAMES);
+    assert(samples[0] == 0 && samples[FRAMES * 2 - 1] == 0);
+}
+
 static void check_xa_handoff(int first_sector) {
     enum { FRAMES = 32, XA_SAMPLE_SCALE = 4096, TAIL_FRAMES = 4096 };
     short samples[TAIL_FRAMES * 2];
@@ -76,6 +106,7 @@ static void check_xa_handoff(int first_sector) {
     assert(samples[(tail - FRAMES) * 2] == XA_SAMPLE_SCALE);
     assert(Psyz_CdPullSamples(samples, FRAMES) == 0);
     assert(CdStandby() == 1);
+    check_xa_mixer_handoff(&start);
     Psyz_AudioDestroy();
 }
 

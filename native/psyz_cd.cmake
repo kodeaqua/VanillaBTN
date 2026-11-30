@@ -33,6 +33,18 @@ patch_psyz_cd("${cd_short_read}" "${cd_report_failure}" "the synchronous sector 
 # The game sends Standby when it stops XA playback.
 patch_psyz_cd("    case CdlPause:\n        psyz_pause();"
     "    case CdlStandby:\n    case CdlPause:\n        psyz_pause();" "XA stop")
+patch_psyz_cd([=[static void psyz_pause() {
+    Psyz_AudioLock();]=] [=[static void psyz_pause() {
+    Psyz_AudioLock();
+    if (CD_mode & CdlModeRT) {
+        vanillabtn_spu_drop_cd_samples();
+    }]=] "XA pause clears the SPU CD buffer")
+patch_psyz_cd([=[static void psyz_stop() {
+    need_cdda_rewind = 1;
+    Psyz_AudioLock();]=] [=[static void psyz_stop() {
+    need_cdda_rewind = 1;
+    Psyz_AudioLock();
+    vanillabtn_spu_drop_cd_samples();]=] "CD stop clears the SPU CD buffer")
 
 # The callback must see the new decoder state and track cursor together.
 patch_psyz_cd([=[    if (open_track_at_cd_pos()) {
@@ -40,6 +52,7 @@ patch_psyz_cd([=[    if (open_track_at_cd_pos()) {
     }
     Psyz_AudioLock();
     xa_reset_stream();]=] [=[    Psyz_AudioLock();
+    vanillabtn_spu_drop_cd_samples();
     if (open_track_at_cd_pos()) {
         is_playing = 0;
         xa.active = 0;
@@ -129,13 +142,23 @@ patch_psyz_cd([=[    case CdlGetlocP:
     }]=] "XA physical position")
 
 get_target_property(psyz_sources psyz SOURCES)
-if(NOT "src/psyz/libcd.c" IN_LIST psyz_sources)
-    message(FATAL_ERROR "Could not replace the PsyZ CD source.")
+if(NOT "src/psyz/libcd.c" IN_LIST psyz_sources OR NOT "src/psyz/psyz_spu.c" IN_LIST psyz_sources)
+    message(FATAL_ERROR "Could not replace the PsyZ CD and SPU sources.")
 endif()
 set(cd_patched "${CMAKE_CURRENT_BINARY_DIR}/psyz-win-cd/libcd.c")
 file(CONFIGURE OUTPUT "${cd_patched}"
-    CONTENT "#line 1 \"psyz/src/psyz/libcd.c\"\n${cd_source}" @ONLY)
-list(REMOVE_ITEM psyz_sources "src/psyz/libcd.c")
-set_property(TARGET psyz PROPERTY SOURCES "${psyz_sources};${cd_patched}")
+    CONTENT "void vanillabtn_spu_drop_cd_samples(void);\n#line 1 \"psyz/src/psyz/libcd.c\"\n${cd_source}" @ONLY)
+set(spu_patched "${CMAKE_CURRENT_BINARY_DIR}/psyz-win-cd/psyz_spu.c")
+file(CONFIGURE OUTPUT "${spu_patched}" CONTENT [=[
+#include "@psyz_cd_dir@/psyz_spu.c"
+
+/* The CD commands already hold the audio lock. */
+void vanillabtn_spu_drop_cd_samples(void) {
+    spu.cd_ring_read = 0;
+    spu.cd_ring_count = 0;
+}
+]=] @ONLY)
+list(REMOVE_ITEM psyz_sources "src/psyz/libcd.c" "src/psyz/psyz_spu.c")
+set_property(TARGET psyz PROPERTY SOURCES "${psyz_sources};${cd_patched};${spu_patched}")
 set_property(SOURCE "${cd_patched}" TARGET_DIRECTORY psyz APPEND PROPERTY
     INCLUDE_DIRECTORIES "${psyz_cd_dir}")
