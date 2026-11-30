@@ -4,6 +4,11 @@
 #include <libgte.h>
 #include <libgpu.h>
 #include <libsnd.h>
+#ifdef __psyz
+#include <psyz/audio.h>
+#include "seq_player.h"
+#define SsUtAllKeyOff(mode) vanillabtn_seq_all_key_off(mode)
+#endif
 #include "types.h"
 #include "cd_audio.h"
 #include "sound.h"
@@ -60,10 +65,16 @@ s32 sound_seq_start_reverb(s16 id, s16 handle, s16 reverbIndex, s16 volume) {
     s16 seqHandle = handle;
     s16 reverb = reverbIndex;
     s16 vol = volume;
+#ifdef __psyz
+    Psyz_AudioLock();
+#endif
     sound_seq_start(id, 0, vol, vol, seqHandle);
     SsUtSetReverbType(reverb_table[reverb * 2]);
     SsUtReverbOn();
     SsUtSetReverbDepth(reverb_table[reverb * 2 + 1], reverb_table[reverb * 2 + 1]);
+#ifdef __psyz
+    Psyz_AudioUnlock();
+#endif
     return 0;
 }
 

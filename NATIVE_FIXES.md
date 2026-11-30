@@ -496,8 +496,8 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - [x] **Slow frames.** A 120 ms stall after pad polling in D3D12 Release left the game
   clock, button edges, and menu fade sequence identical across 80 ticks. Holding Start
   for six ticks opened the menu once, and a later Circle press closed it once.
-- The SEQ callback count stayed fixed during the stall and resumed at two callbacks
-  per game tick with no catch-up. Audio output timing remains open under audio clock drift.
+- Before sample-based scheduling, the SEQ callback count stayed fixed during the stall
+  and resumed at two callbacks per game tick with no catch-up.
 - [ ] **Controller transitions.** Hold a button across a shop/menu transition, release
   it, then disconnect and reconnect at idle. Check pressed, held, and released states,
   menu repeat, and whether a stale input confirms a purchase or skips dialogue.
@@ -525,6 +525,8 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - [ ] **Audio clock drift.** Record game ticks, sequencer events, and delivered audio
   samples over a repeating passage. Compare at two host refresh rates and through
   a tempo change. Identify whether drift starts in scheduling, mixing, or presentation.
+  - Native SEQ advances at 60 Hz from the SPU clock, one tick per 735 stereo frames.
+    A mixer test checks uneven audio pulls and that stopping the clock cancels further ticks.
 - [ ] **SPU mix fidelity.** Compare a captured note and effect at several pitches and
   volumes. Isolate ADPCM loop points, envelope and release, interpolation, reverb sends,
   and clipping when multiple voices overlap. Fix the first stage with a reproducible mismatch.

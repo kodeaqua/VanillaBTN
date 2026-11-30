@@ -8,6 +8,10 @@
 #include <libgte.h>
 #include <libgpu.h>
 #include <libsnd.h>
+#ifdef __psyz
+#include "seq_player.h"
+#define SsUtAllKeyOff(mode) vanillabtn_seq_all_key_off(mode)
+#endif
 #include "sdk_mcrd.h"
 #include <libmcx.h>
 #include "types.h"

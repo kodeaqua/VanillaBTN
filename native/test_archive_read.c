@@ -11,6 +11,7 @@
 #include "afile.h"
 #include "cd_audio.h"
 #include "farm_state.h"
+#include "seq_player.h"
 
 FarmState game_state;
 
@@ -72,6 +73,27 @@ static void check_xa_mixer_handoff(CdlLOC *start) {
     assert(samples[0] == 0 && samples[FRAMES * 2 - 1] == 0);
 }
 
+static unsigned seq_ticks;
+
+static void count_seq_tick(void) {
+    ++seq_ticks;
+}
+
+static void check_seq_sample_clock(void) {
+    enum { TICK_FRAMES = PSYZ_SPU_SAMPLE_RATE / VANILLABTN_SEQ_TICK_HZ };
+    short samples[TICK_FRAMES * 4];
+    vanillabtn_spu_set_seq_tick(count_seq_tick);
+    Psyz_SpuPullSamples(samples, TICK_FRAMES - 1);
+    assert(seq_ticks == 0);
+    Psyz_SpuPullSamples(samples, 1);
+    assert(seq_ticks == 1);
+    Psyz_SpuPullSamples(samples, TICK_FRAMES * 2);
+    assert(seq_ticks == 3);
+    vanillabtn_spu_set_seq_tick(NULL);
+    Psyz_SpuPullSamples(samples, TICK_FRAMES);
+    assert(seq_ticks == 3);
+}
+
 static void check_xa_handoff(int first_sector) {
     enum { FRAMES = 32, XA_SAMPLE_SCALE = 4096, TAIL_FRAMES = 4096 };
     short samples[TAIL_FRAMES * 2];
@@ -107,6 +129,7 @@ static void check_xa_handoff(int first_sector) {
     assert(Psyz_CdPullSamples(samples, FRAMES) == 0);
     assert(CdStandby() == 1);
     check_xa_mixer_handoff(&start);
+    check_seq_sample_clock();
     Psyz_AudioDestroy();
 }
 

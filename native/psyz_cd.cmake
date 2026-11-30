@@ -150,7 +150,57 @@ file(CONFIGURE OUTPUT "${cd_patched}"
     CONTENT "void vanillabtn_spu_drop_cd_samples(void);\n#line 1 \"psyz/src/psyz/libcd.c\"\n${cd_source}" @ONLY)
 set(spu_patched "${CMAKE_CURRENT_BINARY_DIR}/psyz-win-cd/psyz_spu.c")
 file(CONFIGURE OUTPUT "${spu_patched}" CONTENT [=[
+#define Psyz_SpuPullSamples psyz_spu_mix_samples
+#define Psyz_SpuRead psyz_spu_read
+#define Psyz_SpuWrite psyz_spu_write
 #include "@psyz_cd_dir@/psyz_spu.c"
+#undef Psyz_SpuPullSamples
+#undef Psyz_SpuRead
+#undef Psyz_SpuWrite
+#include <psyz/audio.h>
+#include "seq_player.h"
+
+enum { SAMPLES_PER_SEQ_TICK = PSYZ_SPU_SAMPLE_RATE / VANILLABTN_SEQ_TICK_HZ };
+_Static_assert(PSYZ_SPU_SAMPLE_RATE % VANILLABTN_SEQ_TICK_HZ == 0, "whole SPU samples per SEQ tick");
+static int samples_to_seq_tick;
+static void (*seq_tick)(void);
+
+void vanillabtn_spu_set_seq_tick(void (*tick)(void)) {
+    Psyz_AudioLock();
+    seq_tick = tick;
+    samples_to_seq_tick = SAMPLES_PER_SEQ_TICK;
+    Psyz_AudioUnlock();
+}
+
+void Psyz_SpuPullSamples(short *out, int frames) {
+    Psyz_AudioLock();
+    while (seq_tick && frames >= samples_to_seq_tick) {
+        int batch = samples_to_seq_tick;
+        psyz_spu_mix_samples(out, batch);
+        out += batch * N_CHANNELS;
+        frames -= batch;
+        samples_to_seq_tick = SAMPLES_PER_SEQ_TICK;
+        seq_tick();
+    }
+    psyz_spu_mix_samples(out, frames);
+    if (seq_tick) {
+        samples_to_seq_tick -= frames;
+    }
+    Psyz_AudioUnlock();
+}
+
+unsigned short Psyz_SpuRead(unsigned int offset) {
+    Psyz_AudioLock();
+    unsigned short value = psyz_spu_read(offset);
+    Psyz_AudioUnlock();
+    return value;
+}
+
+void Psyz_SpuWrite(unsigned int offset, unsigned short value) {
+    Psyz_AudioLock();
+    psyz_spu_write(offset, value);
+    Psyz_AudioUnlock();
+}
 
 /* The CD commands already hold the audio lock. */
 void vanillabtn_spu_drop_cd_samples(void) {
@@ -162,3 +212,5 @@ list(REMOVE_ITEM psyz_sources "src/psyz/libcd.c" "src/psyz/psyz_spu.c")
 set_property(TARGET psyz PROPERTY SOURCES "${psyz_sources};${cd_patched};${spu_patched}")
 set_property(SOURCE "${cd_patched}" TARGET_DIRECTORY psyz APPEND PROPERTY
     INCLUDE_DIRECTORIES "${psyz_cd_dir}")
+set_property(SOURCE "${spu_patched}" TARGET_DIRECTORY psyz APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}")

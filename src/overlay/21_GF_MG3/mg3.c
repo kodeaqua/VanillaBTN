@@ -5,12 +5,16 @@
 #include <string.h>
 #include <libgte.h>
 #ifdef __psyz
+#include "seq_player.h"
 /* PsyZ implements rsin/rcos (same 4096-unit Q4.12 trig) without csin/ccos aliases. */
 #define ccos rcos
 #endif
 #include <libgpu.h>
 #include <libgs.h>
 #include <libspu.h>
+#ifdef __psyz
+#define SpuGetKeyStatus(mask) vanillabtn_seq_spu_key_status(mask)
+#endif
 #include "types.h"
 #include "afile.h"
 #include "anim.h"
