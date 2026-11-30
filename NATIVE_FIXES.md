@@ -522,6 +522,8 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
     A regression checks that a note uses another voice and closing music leaves the effect active.
   - Releasing an effect can also cancel a queued key-on. If music has since taken
     that voice, the old effect's release leaves the note playing.
+  - Unloading a sound bank silences its active and queued voices before reusing SPU RAM.
+    The sequencer test checks active and queued effects across two banks.
 - [ ] **Audio clock drift.** Record game ticks, sequencer events, and delivered audio
   samples over a repeating passage. Compare at two host refresh rates and through
   a tempo change. Identify whether drift starts in scheduling, mixing, or presentation.

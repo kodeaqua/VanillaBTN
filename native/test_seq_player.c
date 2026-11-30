@@ -241,8 +241,8 @@ static void test_sfx_coexistence_and_eot_loop(void) {
     vanillabtn_seq_play(h, 1, 2); /* Play exactly 2 times. */
 
     /* An effect has queued its key-on, but the SPU still reports its voice as free. */
-    vanillabtn_seq_reserve_effect_voice(21);
-    vanillabtn_seq_reserve_effect_voice(23);
+    vanillabtn_seq_reserve_effect_voice(21, 2);
+    vanillabtn_seq_reserve_effect_voice(23, 3);
     assert(vanillabtn_seq_stop_effect_voice(23));
     assert(mock_voices[23].key_off_count == 1);
     vanillabtn_seq_tick(); /* t=1: note on (pass 1) */
@@ -263,6 +263,15 @@ static void test_sfx_coexistence_and_eot_loop(void) {
     assert(mock_status[0] == 2 && mock_status[1] == 2);
     vanillabtn_seq_close(h);
     assert(mock_status[21] == 1 && mock_voices[21].key_off_count == 0);
+
+    vanillabtn_seq_reserve_effect_voice(0, 3);
+    vanillabtn_seq_reserve_effect_voice(23, 2);
+    mock_voices[21].det_l = 100;
+    int flushes = mock_flushes;
+    vanillabtn_seq_unregister_vab(2);
+    assert(mock_voices[21].key_off_count == 1 && mock_voices[21].det_l == 0);
+    assert(mock_voices[23].key_off_count == 2 && mock_flushes == flushes + 1);
+    assert(mock_status[0] == 2 && mock_voices[0].key_off_count == 0);
 }
 
 static void test_truncated_note_off_releases_voice(void) {

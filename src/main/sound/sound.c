@@ -411,7 +411,7 @@ static s16 sound_replace_tone(s32 vabId, s32 id, s32 voll, s32 volr) {
     SsUtKeyOff(tone_voice, vabId, playing_prog, playing_tone, playing_note);
     voice = SsUtKeyOn(vabId, next_prog, next_tone, next_note, next_fine, voll, volr);
 #ifdef __psyz
-    vanillabtn_seq_reserve_effect_voice(voice);
+    vanillabtn_seq_reserve_effect_voice(voice, vabId);
     Psyz_AudioUnlock();
 #endif
     tone_voice = voice;
@@ -428,7 +428,7 @@ static s32 sound_key_on_voice(s32 vabId, s32 id, s32 voll, s32 volr, s32 arg4, s
     Psyz_AudioLock();
     s16 started = SsUtKeyOnV(voice, vabId, sound_defs[id].prog, sound_defs[id].tone,
                             sound_defs[id].note, sound_defs[id].fine, voll, volr);
-    vanillabtn_seq_reserve_effect_voice(started);
+    vanillabtn_seq_reserve_effect_voice(started, vabId);
     Psyz_AudioUnlock();
 #else
     SsUtKeyOnV(voice, vabId, sound_defs[id].prog, sound_defs[id].tone, sound_defs[id].note,
@@ -653,7 +653,11 @@ s32 sound_release_from(s32 vabFirst, s32 seqFirst) {
     }
     for (slot = seqFirst; slot < 6; slot++) {
         for (sub = 0; sub < 1; sub++) {
+#ifdef __psyz
+            SsSeqSetVol(seq_slots[slot].seqHandle, 0, 0);
+#else
             SsSeqSetVol(slot, 0, 0);
+#endif
             sound_seq_stop(slot, sub);
         }
     }
@@ -814,7 +818,7 @@ s32 sound_key_on_free_voice(s32 id, s32 from, s32 to) {
     }
 #ifdef __psyz
     s16 started = SsUtKeyOnV(voice, vabId, prog, tone, note, fine, voll, volr);
-    vanillabtn_seq_reserve_effect_voice(started);
+    vanillabtn_seq_reserve_effect_voice(started, vabId);
     Psyz_AudioUnlock();
     if (started < 0) {
         return SOUND_VOICE_NONE;
