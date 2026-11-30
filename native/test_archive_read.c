@@ -1,6 +1,8 @@
 #undef NDEBUG
 #include <assert.h>
+#include <process.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <psyz/cd.h>
 #include "afile.h"
@@ -11,7 +13,7 @@ FarmState game_state;
 
 void cd_audio_stop(void) {}
 
-int main(void) {
+int main(int argc, char **argv) {
     enum { RAW_SECTOR_SIZE = 2352, MODE1_PAYLOAD_OFFSET = 16 };
     enum { OLD_SECTOR = 1, NEW_SECTOR = 4, SECTOR_COUNT = 8 };
     enum { OLD_SIZE = DISC_SECTOR_SIZE, NEW_SIZE = 2 * DISC_SECTOR_SIZE };
@@ -22,6 +24,18 @@ int main(void) {
     u_long other_transfer[OLD_SIZE / sizeof(u_long)];
     u8 *buffer = (u8 *)transfer;
     u8 *other_buffer = (u8 *)other_transfer;
+
+    if (argc == 2) {
+        assert(Psyz_CdSetDiskPath(cue_path) == 0);
+        if (strcmp(argv[1], "--short-read") == 0) {
+            afile_read_bytes(0, (SECTOR_COUNT - 1) * DISC_SECTOR_SIZE, NEW_SIZE, buffer, 1, 1);
+        } else {
+            assert(strcmp(argv[1], "--missing-archive") == 0);
+            ResetGraph(0);
+            afile_init();
+        }
+        return EXIT_SUCCESS;
+    }
 
     FILE *image;
     assert(fopen_s(&image, image_path, "wb") == 0);
@@ -57,6 +71,8 @@ int main(void) {
     assert(other_buffer[0] == OLD_SECTOR && other_buffer[OLD_SIZE - 1] == OLD_SECTOR);
 
     assert(Psyz_CdSetDiskPath(NULL) == 0);
+    assert(_spawnl(_P_WAIT, argv[0], argv[0], "--short-read", (char *)NULL) == EXIT_FAILURE);
+    assert(_spawnl(_P_WAIT, argv[0], argv[0], "--missing-archive", (char *)NULL) == EXIT_FAILURE);
     assert(remove(cue_path) == 0);
     assert(remove(image_path) == 0);
     return 0;
