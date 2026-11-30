@@ -185,6 +185,9 @@ and memory peaks as the success metrics.
   Check that ordinary rendering and any color fixes execute on the GPU.
   [SDL GPU API](https://wiki.libsdl.org/SDL3/CategoryGPU) ·
   [PIX GPU captures](https://devblogs.microsoft.com/pix/gpu-captures/)
+  - Release reported D3D12 on Radeon RX Vega, driver 31.0.21927.4000. During the
+    72 Hz farmhouse exit, CPU time in swapchain acquisition peaked at 0.066 ms
+    and submit at 3.25 ms. WPR returned `0xc5585011` on GPU capture start.
 - [ ] **Find the limiting CPU thread.** Attribute running time and blocked time to
   gameplay, packet preparation, CD/archive reads, or audio. Use the trace to choose
   between removing a wait, reducing CPU work, and scheduling independent work.
@@ -424,12 +427,20 @@ Follow the [main loop](src/main/main.c), [pad polling](src/main/input/pad.c),
 Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 [CD controller](https://psx-spx.consoledev.net/cdromdrive/) for voice and stream behavior.
 
-- [ ] **Simulation versus presentation.** Replay the same input on 60 Hz and a higher
-  refresh display where available. Compare game ticks, walking distance, event step,
-  and fade duration. Record duplicate or late presents separately from simulation drift.
-- [ ] **Slow frames.** Introduce one bounded delay during a test transition. Trace the
-  game clock, input edges, and audio tick through recovery. One press must trigger one
-  action and queued events must retain their order.
+- [x] **Simulation versus presentation.** On D3D12 Release, 600 farm replay ticks and
+  80 status-menu ticks matched at 72 Hz windowed and 60 Hz fullscreen. The area transition
+  phase, player positions, game clock, and menu fade steps matched on each tick.
+- The replay covered 292 moving ticks and 18,560 horizontal units within areas. On
+  frames that advanced replay input, D3D12 submitted 600 frames at 72 Hz and 1,200
+  at 60 Hz, with 0 and 600 repeated frame IDs.
+- Replay input paused for about 1.48 s during the area transition while D3D12 kept
+  submitting frames. Across the replay, 72 Hz had four gaps above 50.05 ms (56 ms max).
+  At 60 Hz all submission gaps were at or below 25 ms.
+- [x] **Slow frames.** A 120 ms stall after pad polling in D3D12 Release left the game
+  clock, button edges, and menu fade sequence identical across 80 ticks. Holding Start
+  for six ticks opened the menu once, and a later Circle press closed it once.
+- The SEQ callback count stayed fixed during the stall and resumed at two callbacks
+  per game tick with no catch-up. Audio output timing remains open under audio clock drift.
 - [ ] **Controller transitions.** Hold a button across a shop/menu transition, release
   it, then disconnect and reconnect at idle. Check pressed, held, and released states,
   menu repeat, and whether a stale input confirms a purchase or skips dialogue.
@@ -455,24 +466,80 @@ Start with [A_FILE reads](src/main/cd/afile.c), [frame storage](src/main/graphic
 [overlay storage](src/main/overlay_regions.c), and [save writes](native/card_file.c).
 Use repeated area transitions for the following measurements.
 
-- [ ] **Cold and warm loads.** Time archive read, decode, texture upload, and the
+- [x] **Cold and warm loads.** Time archive read, decode, texture upload, and the
   first visible frame separately. Compare the first farmhouse exit with a return visit.
   Optimize the stage that accounts for the measured delay.
+  - Release D3D12 at 72 Hz replayed the same exit three times per process. Each exit
+    took 300–302 ms in `scene_enter` and 1.484 s from the exit trigger to the next
+    playable frame. Five archive reads spent 185 ms waiting for VSync and 1.1–1.3 ms reading.
+  - The 611 texture blocks supplied 380,288 bytes of RGB555 input. Decode took 0.74 ms
+    and recording the GPU uploads took 10.6–10.7 ms on the CPU.
+  - Skipping the archive waits cut five loading submissions and raised the median
+    warm maximum submit gap from 97.83 ms to 145.58 ms. PsyZ now waits one VBlank
+    in `afile_read_sectors`, preserving the loading submit and event pump.
+  - At 72 Hz the warm median to input resumption fell from 1.484 s to 1.334 s, and
+    the median maximum submit gap fell from 97.83 ms to 55.46 ms. All 360 replay
+    ticks and 12 sampled RGB555 frame checksums matched.
+  - At 60 Hz fullscreen one paired exit took 1.504 s and 1.359 s, with maximum
+    submit gaps of 52.84 ms and 55.29 ms. The 90 replay ticks and three sampled
+    frames matched. The desktop returned to 72 Hz.
+  - The Release MG3 route restored projection and drew both farm buffers on return.
+    The matching PS1 build passed all 17 files.
 - [ ] **Read completion and cancellation.** Trace an area read interrupted by a new
   scene request. Check the next read's offset, byte count, destination lifetime,
   and completion event before allowing a worker or cache to service the request.
-- [ ] **GPU residency and invalidation.** Count texture and palette upload bytes on a
+  - Native archive polls now match the read kind, member, offset, byte count and
+    destination. A later read invalidates the pending result. A synthetic disc
+    verifies a replacement area and a changed destination before completion.
+  - The farmhouse replay matched 505 ticks and five RGB555 checksums each in
+    D3D12 Debug and Release. The matching PS1 build passed all 17 files.
+  - Check short reads before marking this item complete. The pinned drive can
+    report success after copying only part of a requested range.
+- [x] **GPU residency and invalidation.** Count texture and palette upload bytes on a
   stationary frame and after a palette edit. Reuse unchanged content and invalidate
   the affected region when the game writes it, including overlapping VRAM aliases.
+  - Texture uploads now append to unused ranges in the 2 MiB transfer buffer and cycle
+    on wrap. Three D3D12 Release launches used one backing buffer through the first
+    farmhouse load, down from 337. The route stayed at two after repeated farmhouse exits.
+  - Median startup texture-map time fell from 179.9 ms to 0.095 ms. The same 540 replay
+    ticks, 18 RGB555 frame checksums, and upload byte totals matched across the paired
+    runs. The pixel suite checks queued uploads that cross the buffer boundary.
+  - The sample cache tracks up to eight dirty rectangles. At 72 Hz, 39 farm
+    submissions with a fixed camera and player copied 30,037,836 bytes, down from
+    81,148,208, with the same 162,312 bytes of uploads.
+  - Copy commands rose from 58 to 253 within the existing copy passes. Three paired
+    farm replays matched across 1,515 ticks and 15 RGB555 frame checksums.
+  - A synthetic stationary sprite needed zero uploads over 12 frames. Editing one
+    wrapped palette entry uploaded four bytes and reduced snapshot copy bytes from
+    135,680 to 65,540. The first sample saw the updated RGB555 word.
+  - The GPU pixel test verifies 12 disjoint writes through the capacity fallback.
+    The existing wrapped texture, CLUT, and mask probes exercise alias invalidation.
 - [ ] **GPU waits and readbacks.** Attribute each expensive wait to its consumer.
   For example, inspect the palette reads around `StoreImage` in `clut.c`. Compare
   wait duration and pixel output before and after reducing a redundant transfer.
   - The CLUT probe found that the native queue skipped `SetDrawLoad` uploads. D3D12
     now applies the packed RGB555 palette before subsequent draws. The same-frame
     sampling test and the area 60 day-to-night palette route verify the result.
-- [ ] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
+  - Adjacent CLUT rows share one readback. Over 128 setups of the game's reversed
+    row pair, D3D12 fence waits fell from 256 to 128 and median total time fell
+    from 23.17 ms to 11.84 ms across three runs.
+  - Eleven palette samples over 44 ticks in area 60 matched before and after
+    batching. Forward rows and separate rectangles matched in the synthetic fade
+    probe. The PS1 matching build passed all 17 files.
+- [x] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
   the same scene. Group compatible submissions only where overlap, masking, and
   render-to-texture dependencies permit the original result.
+  - The 72 Hz farmhouse replay gave these D3D12 counts. Texture changes count
+    page or CLUT changes between textured triangles within a submission.
+
+  | Replay window | Triangle draws | Texture changes | Nonempty flushes |
+  | --- | ---: | ---: | --- |
+  | Inside, ticks 35–47 | 45 | 4,209 | 13 queue or other, 6 framebuffer reads by draws |
+  | Exit, replay held at tick 48 | 118 | 1,734 | 26 queue or other, 8 moves, 5 framebuffer reads by draws, 1 clear |
+  | Outside, ticks 49–75 | 198 | 6,389 | 26 moves, 13 framebuffer reads by draws, 1 queue or other |
+
+  - The exit recorded 645 RGBA texture uploads totaling 807,656 bytes. Bypassing
+    identical draw offsets and areas produced the same draw and flush counts.
 - [ ] **CPU thread ownership.** If profiling identifies costly decode work, measure
   queue latency as well as decode time. Load another area before a job completes;
   the late result must never install data in the new scene or stall the audio callback.

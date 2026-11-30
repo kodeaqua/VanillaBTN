@@ -48,6 +48,14 @@ add_executable(vanillabtn_gpu_test test_gpu_primitives.c gpu_primitives.c)
 target_link_libraries(vanillabtn_gpu_test PRIVATE psyz)
 add_test(NAME vanillabtn_gpu_primitives COMMAND vanillabtn_gpu_test)
 
+add_executable(vanillabtn_archive_test test_archive_read.c gpu_primitives.c
+    "${PROJECT_SOURCE_DIR}/src/main/cd/afile.c")
+target_include_directories(vanillabtn_archive_test PRIVATE ${VANILLABTN_INCLUDE_DIRS})
+target_link_libraries(vanillabtn_archive_test PRIVATE psyz)
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/archive-test")
+add_test(NAME vanillabtn_archive_read COMMAND vanillabtn_archive_test
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/archive-test")
+
 if(PSYZ_RENDERER STREQUAL "sdl3_gpu")
     add_executable(vanillabtn_gpu_pixel_test test_gpu_pixels.c gpu_primitives.c)
     target_link_libraries(vanillabtn_gpu_pixel_test PRIVATE psyz)
