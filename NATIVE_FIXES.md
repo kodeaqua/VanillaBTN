@@ -284,6 +284,8 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - Native TMD clipping retains the visible portion at the same ordering-table
   depth. New corners carry fractional XY and UVs. The game still uses the
   original GTE flags and projection for its simulation.
+- Corners that survive clipping reuse their GTE coordinates. The packet fixture
+  checks both ends of a shared edge against the adjacent unclipped primitive.
 - The Windows farm replay checked 1,190,254 TMD primitives through tick 1848.
   It rejected 184 on GTE flags, 11,000 on winding, and 371,201 on the horizontal
   draw band. No GTE rejection had the divide-overflow flag on this route.
