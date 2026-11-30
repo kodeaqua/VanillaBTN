@@ -6,6 +6,7 @@ endif()
 enable_language(CXX)
 add_subdirectory("${VANILLABTN_PSYZ_SOURCE_DIR}/psyz" psyz EXCLUDE_FROM_ALL)
 include(psyz_cd.cmake)
+include(psyz_sdl3.cmake)
 if(PSYZ_RENDERER STREQUAL "sdl3_gpu")
     include(psyz_gpu.cmake)
 else()
@@ -21,17 +22,24 @@ else()
         list(TRANSFORM libraries REPLACE "^(-l)?sdl3_gl32$" "opengl32")
         set_property(TARGET psyz PROPERTY ${property} "${libraries}")
     endforeach()
-    set(psyz_gl_source "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/platform/sdl3_gl.c")
+    set(psyz_gl_source "${psyz_platform}/sdl3_gl.c")
     set(native_gl_source "${CMAKE_CURRENT_BINARY_DIR}/psyz_sdl3_gl.c")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${psyz_gl_source}")
+    file(READ "${psyz_gl_source}" gl_source)
+    patch_psyz_renderer(gl_source "#include \"sdl3_common.h\""
+        "#include \"vanillabtn_sdl3_common.h\"" "the OpenGL platform header")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vanillabtn_sdl3_common.h"
+        CONTENT "#line 1 \"psyz/src/platform/sdl3_common.h\"\n${sdl3_common}" @ONLY)
     file(CONFIGURE OUTPUT "${native_gl_source}" CONTENT [=[
-#include "@psyz_gl_source@"
+#line 1 "psyz/src/platform/sdl3_gl.c"
+@gl_source@
 #include "psyz_sdl3_rumble.inc"
 ]=] @ONLY)
     get_target_property(psyz_sources psyz SOURCES)
     list(REMOVE_ITEM psyz_sources "src/platform/sdl3_gl.c")
     set_property(TARGET psyz PROPERTY SOURCES "${psyz_sources};${native_gl_source}")
     set_property(SOURCE "${native_gl_source}" TARGET_DIRECTORY psyz APPEND PROPERTY
-        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}")
+        INCLUDE_DIRECTORIES "${psyz_platform}" "${CMAKE_CURRENT_LIST_DIR}")
 endif()
 
 # Reuse the PS1 manifests for source selection while linking the game as one host executable.

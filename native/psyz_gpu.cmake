@@ -1,36 +1,12 @@
 # Compile PsyZ with the Windows renderer fixes without editing the checkout.
-set(psyz_platform "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/platform")
 set(psyz_gpu_source "${psyz_platform}/sdl3_gpu.c")
-set(psyz_gpu_common "${psyz_platform}/sdl3_common.h")
 set(psyz_gpu_draw "${psyz_platform}/sdl3_draw.h")
 set(psyz_gpu_api "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/include/libgpu.h")
 set(psyz_upstream_shader "${psyz_platform}/shaders/psx_frag_dxil.h")
 set(psyz_gpu_build "${CMAKE_CURRENT_BINARY_DIR}/psyz-win-gpu")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${psyz_gpu_source}" "${psyz_gpu_common}" "${psyz_gpu_draw}" "${psyz_gpu_api}"
+    "${psyz_gpu_source}" "${psyz_gpu_draw}" "${psyz_gpu_api}"
     "${psyz_upstream_shader}")
-
-function(patch_psyz_renderer source expected replacement description)
-    string(FIND "${${source}}" "${expected}" first_match)
-    string(FIND "${${source}}" "${expected}" last_match REVERSE)
-    if(first_match LESS 0 OR NOT first_match EQUAL last_match)
-        message(FATAL_ERROR "Expected one PsyZ patch location for ${description}.")
-    endif()
-    string(REPLACE "${expected}" "${replacement}" patched "${${source}}")
-    set(${source} "${patched}" PARENT_SCOPE)
-endfunction()
-
-function(patch_psyz_renderer_section source begin end replacement description)
-    string(FIND "${${source}}" "${begin}" first)
-    string(FIND "${${source}}" "${end}" last)
-    if(first LESS 0 OR last LESS_EQUAL first)
-        message(FATAL_ERROR "Could not locate PsyZ section for ${description}.")
-    endif()
-    math(EXPR length "${last} - ${first}")
-    string(SUBSTRING "${${source}}" ${first} ${length} section)
-    patch_psyz_renderer(${source} "${section}" "${replacement}" "${description}")
-    set(${source} "${${source}}" PARENT_SCOPE)
-endfunction()
 
 # GP0 consumes the word immediately after the last F4 coordinate as a terminator.
 file(READ "${psyz_gpu_api}" gpu_api)
@@ -62,8 +38,6 @@ _Alignas(Uint32) static const unsigned char @symbol@[] = { @shader_bytes@ };
 endforeach()
 
 # Test the part of the texture or palette that continues on the left of VRAM.
-file(READ "${psyz_gpu_common}" gpu_common)
-string(REPLACE "\r\n" "\n" gpu_common "${gpu_common}")
 set(texture_overlap [=[    return OverlapsDirtyCanvas(page, pending) ||
            (bpp < 2 && OverlapsDirtyCanvas(pal, pending));]=])
 set(wrapped_overlap [=[    if (OverlapsDirtyCanvas(page, pending) ||
@@ -74,14 +48,14 @@ set(wrapped_overlap [=[    if (OverlapsDirtyCanvas(page, pending) ||
     pal.x -= VRAM_W;
     return (page.x + page.w > 0 && OverlapsDirtyCanvas(page, pending)) ||
            (bpp < 2 && pal.x + pal.w > 0 && OverlapsDirtyCanvas(pal, pending));]=])
-patch_psyz_renderer(gpu_common "${texture_overlap}" "${wrapped_overlap}"
+patch_psyz_renderer(sdl3_common "${texture_overlap}" "${wrapped_overlap}"
     "wrapped texture dependencies")
 
 # Raw textured polygons copy RGB555 texels without shading or dithering.
-patch_psyz_renderer(gpu_common "(isGouraud || (isTextured && isShadeTex))"
+patch_psyz_renderer(sdl3_common "(isGouraud || (isTextured && isShadeTex))"
     "(isTextured ? isShadeTex : isGouraud)" "raw texture dithering")
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_sdl3_common.h"
-    CONTENT "#line 1 \"psyz/src/platform/sdl3_common.h\"\n${gpu_common}" @ONLY)
+    CONTENT "#line 1 \"psyz/src/platform/sdl3_common.h\"\n${sdl3_common}" @ONLY)
 
 file(READ "${psyz_gpu_source}" gpu_source)
 string(REPLACE "\r\n" "\n" gpu_source "${gpu_source}")
