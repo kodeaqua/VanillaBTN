@@ -516,6 +516,8 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
 - [ ] **Music and effect ownership.** Trigger repeated tool sounds over sustained
   music, then pause and exit. Trace voice allocation, release, pan, and envelope.
   Compare an audio capture and ensure stopping the old scene releases its voices.
+  - The sequencer keeps a queued effect's voice reserved through the libsnd flush.
+    A regression checks that a note uses another voice and closing music leaves the effect active.
 - [ ] **Audio clock drift.** Record game ticks, sequencer events, and delivered audio
   samples over a repeating passage. Compare at two host refresh rates and through
   a tempo change. Identify whether drift starts in scheduling, mixing, or presentation.
