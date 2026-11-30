@@ -218,9 +218,9 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - [x] **Keep precision data within its frame.** The festival trace observed
   reused model packet addresses in both buffers receiving fresh projection data.
   The D3D12 pixel fixture reuses a model packet for a sprite and checks its alignment.
-- [ ] **Check the near plane.** Move a triangle across the camera plane one vertex at
-  a time. Record winding and clipping decisions. Any visible fragment must have finite
-  coordinates and continuous UVs, including where an edge intersects the plane.
+- [x] **Clip near-plane crossings.** Native TMD draws clip at the first depth
+  where GTE division succeeds. D3D12 and Vulkan readback check the visible portion
+  of a textured triangle and its interpolated UVs at a clipped edge.
 - [ ] **Check GTE saturation and lighting.** Compare screen coordinates, depth, flags,
   and depth-cue color for near-plane, offscreen, and high-intensity inputs used by the
   game. Keep the arithmetic that controls gameplay in parity when increasing draw precision.
@@ -279,8 +279,11 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   Beetle PSX leaves the flag clear for the first 4095 substeps above 4096 and
   sets it at 4097. The native test failed at the first substep before the fix.
 - With projection distance 256, a corner at Z=128 sets divide overflow and
-  Z=129 clears it. Packed XY and winding match across those two inputs. The
-  model producer drops the whole primitive on the flagged side before OT insertion.
+  Z=129 clears it. Packed XY and winding match across those two inputs. Before
+  native clipping, a flagged corner caused the model producer to drop the primitive.
+- Native TMD clipping retains the visible portion at the same ordering-table
+  depth. New corners carry fractional XY and UVs. The game still uses the
+  original GTE flags and projection for its simulation.
 - The Windows farm replay checked 1,190,254 TMD primitives through tick 1848.
   It rejected 184 on GTE flags, 11,000 on winding, and 371,201 on the horizontal
   draw band. No GTE rejection had the divide-overflow flag on this route.
