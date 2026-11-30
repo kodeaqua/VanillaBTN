@@ -1143,6 +1143,44 @@ static int check_saturated_model_clip(void) {
     return 0;
 }
 
+static int check_oversized_projected_model(void) {
+    enum { DEPTH = 256, SAMPLE_X = DRAW_SIZE / 2, SAMPLE_Y = DRAW_SIZE / 2 };
+    SVECTOR vertices[] = {{-40, -300, DEPTH, 0}, {224, -300, DEPTH, 0}, {96, 356, DEPTH, 0}};
+    set_test_projection();
+    select_draw_mode(0, 0);
+    DRAWENV draw;
+    SetDefDrawEnv(&draw, 0, 0, DRAW_SIZE, DRAW_SIZE);
+    ClearImage(&draw.clip, 0, 0, 0);
+
+    POLY_F3 triangle = {0};
+    SetPolyF3(&triangle);
+    setRGB0(&triangle, 0, 0, RGB888_MAX);
+    termPrim(&triangle);
+    Psyz_GteLdv3(&vertices[0], &vertices[1], &vertices[2]);
+    Psyz_GteRtpt();
+    Psyz_GteStsxy3F3(&triangle);
+    if (vanillabtn_model_needs_clipping(Psyz_GteReadflg())) {
+        fputs("oversized model fixture should fit the GTE coordinate range\n", stderr);
+        return 1;
+    }
+    DrawOTag((OT_TYPE *)&triangle);
+    u16 pixels[TILE_PIXELS];
+    read_tile(SAMPLE_X, SAMPLE_Y, pixels);
+    if (pixels[0] != 0) {
+        fputs("untagged oversized triangle should obey PS1 GPU limits\n", stderr);
+        return 1;
+    }
+
+    vanillabtn_tag_projected_model((OT_TYPE *)&triangle);
+    DrawOTag((OT_TYPE *)&triangle);
+    read_tile(SAMPLE_X, SAMPLE_Y, pixels);
+    if (pixels[0] != rgb555(0, 0, COLOR_MAX)) {
+        fputs("oversized projected model lost its visible pixels\n", stderr);
+        return 1;
+    }
+    return 0;
+}
+
 static int check_gte_near_plane(void) {
     enum {
         DIV_OVERFLOW = 1u << 17,
@@ -2149,6 +2187,7 @@ int main(void) {
     failures += check_gte_near_plane();
     failures += check_clipped_model();
     failures += check_saturated_model_clip();
+    failures += check_oversized_projected_model();
     failures += check_projection_transport();
     failures += check_subpixel_model_winding();
     failures += check_subpixel_model_draw();

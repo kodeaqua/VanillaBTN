@@ -224,6 +224,8 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - [x] **Retain screen-edge fragments.** Native TMD draws clip to the draw area
   when a projected X or Y saturates. The pixel fixture keeps the lower-right
   portion of a triangle that crosses both edges.
+- Fully projected TMD triangles can also exceed the PS1 GPU size limit. The
+  host scissor retains their visible pixels. Untagged packets keep the PS1 limit.
 - [ ] **Check GTE saturation and lighting.** Compare screen coordinates, depth, flags,
   and depth-cue color for near-plane, offscreen, and high-intensity inputs used by the
   game. Keep the arithmetic that controls gameplay in parity when increasing draw precision.

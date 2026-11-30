@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
+#include "geometry_precision.h"
 #include "gpu_primitives.h"
 
 enum {
@@ -16,6 +17,7 @@ enum {
     GPU_MAX_TRIANGLE_WIDTH = 1023,
     GPU_MAX_TRIANGLE_HEIGHT = 511,
     GPU_MAX_POLYGON_WORDS = 12,
+    GPU_PROJECTED_DEPTH_SHIFT = 32 + PROJECTION_DEPTH_SHIFT,
 };
 
 static int gpu_coord(u_long word) {
@@ -31,6 +33,13 @@ static int gpu_triangle_fits(u_long a, u_long b, u_long c) {
     return gpu_axis_fits(gpu_coord(a), gpu_coord(b), gpu_coord(c), GPU_MAX_TRIANGLE_WIDTH) &&
            gpu_axis_fits(gpu_coord(a >> 16), gpu_coord(b >> 16), gpu_coord(c >> 16),
                          GPU_MAX_TRIANGLE_HEIGHT);
+}
+
+static int gpu_triangle_drawable(u_long a, u_long b, u_long c) {
+    /* A projected model can use the host scissor to retain its visible pixels. */
+    return gpu_triangle_fits(a, b, c) ||
+           ((a >> GPU_PROJECTED_DEPTH_SHIFT) && (b >> GPU_PROJECTED_DEPTH_SHIFT) &&
+            (c >> GPU_PROJECTED_DEPTH_SHIFT));
 }
 
 int vanillabtn_gpu_push_prim(u_long *packet, int available_words) {
@@ -54,9 +63,9 @@ int vanillabtn_gpu_push_prim(u_long *packet, int available_words) {
         return available_words;
     }
 
-    int first = gpu_triangle_fits(packet[1], packet[1 + stride], packet[1 + 2 * stride]);
-    int second = quad && gpu_triangle_fits(packet[1 + stride], packet[1 + 2 * stride],
-                                           packet[1 + 3 * stride]);
+    int first = gpu_triangle_drawable(packet[1], packet[1 + stride], packet[1 + 2 * stride]);
+    int second = quad && gpu_triangle_drawable(packet[1 + stride], packet[1 + 2 * stride],
+                                               packet[1 + 3 * stride]);
     if (first && (!quad || second)) {
         return Draw_PushPrim(packet, available_words);
     }
