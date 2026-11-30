@@ -368,7 +368,7 @@ static int seq_key_on_is_pending(const SeqVoice *voice) {
 static void seq_reap_finished_voices(const char status[SEQ_TOTAL_VOICES]) {
     int v;
 
-    for (v = 0; v < SEQ_MAX_VOICES; v++) {
+    for (v = 0; v < SEQ_TOTAL_VOICES; v++) {
         SeqVoice *voice = &seq_voices[v];
         if (seq_key_on_is_pending(voice)) {
             continue;
@@ -834,7 +834,7 @@ void vanillabtn_seq_set_stereo(int stereo) {
 }
 
 void vanillabtn_seq_reserve_effect_voice(int voice) {
-    if (voice >= 0 && voice < SEQ_MAX_VOICES) {
+    if (voice >= 0 && voice < SEQ_TOTAL_VOICES) {
         seq_lock();
         memset(&seq_voices[voice], 0, sizeof(seq_voices[voice]));
         /* The key-on reaches the SPU at the next libsnd flush. */
@@ -842,6 +842,26 @@ void vanillabtn_seq_reserve_effect_voice(int voice) {
         seq_voices[voice].key_on_tick = seq_tick_counter;
         seq_unlock();
     }
+}
+
+int vanillabtn_seq_stop_effect_voice(int voice) {
+    if (voice < 0 || voice >= SEQ_TOTAL_VOICES) {
+        return 0;
+    }
+
+    int stopped = 0;
+    seq_lock();
+    if (!seq_voices[voice].owned && seq_backend && seq_backend->key_off_v) {
+        char status[SEQ_TOTAL_VOICES] = {0};
+        if (seq_backend->get_all_keys_status) {
+            seq_backend->get_all_keys_status(status);
+        }
+        if (seq_voices[voice].effect_pending || (status[voice] != 0 && status[voice] != 3)) {
+            stopped = seq_backend->key_off_v((short)voice) >= 0;
+        }
+    }
+    seq_unlock();
+    return stopped;
 }
 
 void vanillabtn_seq_clear_voices(void) {
