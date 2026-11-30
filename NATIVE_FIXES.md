@@ -485,7 +485,7 @@ Use repeated area transitions for the following measurements.
     frames matched. The desktop returned to 72 Hz.
   - The Release MG3 route restored projection and drew both farm buffers on return.
     The matching PS1 build passed all 17 files.
-- [ ] **Read completion and cancellation.** Trace an area read interrupted by a new
+- [x] **Read completion and cancellation.** Trace an area read interrupted by a new
   scene request. Check the next read's offset, byte count, destination lifetime,
   and completion event before allowing a worker or cache to service the request.
   - Native archive polls now match the read kind, member, offset, byte count and
@@ -493,8 +493,9 @@ Use repeated area transitions for the following measurements.
     verifies a replacement area and a changed destination before completion.
   - The farmhouse replay matched 505 ticks and five RGB555 checksums each in
     D3D12 Debug and Release. The matching PS1 build passed all 17 files.
-  - Check short reads before marking this item complete. The pinned drive can
-    report success after copying only part of a requested range.
+  - The native drive rejects partial sector reads. The game reports an error and
+    exits when required archive data cannot be read. The synthetic disc checks
+    a read crossing EOF and an unavailable archive header.
 - [x] **GPU residency and invalidation.** Count texture and palette upload bytes on a
   stationary frame and after a palette edit. Reuse unchanged content and invalidate
   the affected region when the game writes it, including overlapping VRAM aliases.

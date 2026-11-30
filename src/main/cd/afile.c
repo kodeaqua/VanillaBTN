@@ -1,4 +1,8 @@
 /* The game's data files on the disc: reading a file by name from the CD, and the entries of the A_FILE archive. */
+#ifdef __psyz
+#include <stdio.h>
+#include <stdlib.h>
+#endif
 #include <sys/types.h>
 #include <libetc.h>
 #include <libgte.h>
@@ -38,12 +42,28 @@ static int afile_read_matches(enum AFileReadKind kind, s32 entry, u32 offset, u3
            afile_pending_read.destination == destination;
 }
 
+static void afile_disc_read_failed(void) {
+    fputs("Could not read required game data from the disc image.\n", stderr);
+    exit(EXIT_FAILURE);
+}
+
 /* CdReadSync reports the drive's status, so a later read invalidates the pending result. */
 static int afile_cd_read(int sectors, u_long *destination, int mode) {
     afile_pending_read.kind = AFILE_READ_NONE;
-    return CdRead(sectors, destination, mode);
+    if (sectors != 0 && CdRead(sectors, destination, mode) == 0) {
+        afile_disc_read_failed();
+    }
+    return 1;
 }
 #define CdRead afile_cd_read
+
+static CdlFILE *afile_cd_search_file(CdlFILE *file, char *name) {
+    if (CdSearchFile(file, name) == 0) {
+        afile_disc_read_failed();
+    }
+    return file;
+}
+#define CdSearchFile afile_cd_search_file
 #endif
 
 /* Read the whole CD file `name` into `destination`, waiting until the read has drained. */
@@ -391,15 +411,10 @@ u8 *afile_read_bytes(s32 file, s32 offset, s32 size, u8 *buf, s32 align, s32 res
         CdFlush();
         CdSync(0, 0);
         CdControl(CdlSetloc, (u_char *)CdIntToPos(afile_sector, afile_cd_loc), 0);
+        CdRead(sectors, (u_long *)buf, 0x80);
 #ifdef __psyz
-        if (CdRead(sectors, (u_long *)buf, 0x80) == 0) {
-            afile_read_active = 0;
-            return 0;
-        }
         afile_pending_read =
             (struct AFilePendingRead){AFILE_READ_BYTES, file, offset, size, buf};
-#else
-        CdRead(sectors, (u_long *)buf, 0x80);
 #endif
         afile_read_active = 1;
         if (restart == 1) {
