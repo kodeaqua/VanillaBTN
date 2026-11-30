@@ -352,8 +352,7 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - UBSan reported `index -1 out of bounds for type 'Mg1Entry[6]'` before the
   fix and again with it removed from the same probe. The fixed Debug run was clean.
 - Local logs and verifier are under `build/native/horse-festival`. The PS1
-  gameplay comparison, the player-horse race, and the dog and swimming
-  festival routes remain open.
+  gameplay comparison and the player-horse race remain open.
 
 #### Swimming race startup
 
@@ -386,8 +385,17 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
 - Both builds restored the farm camera and both RGB555 buffers. The first
   terrain draw followed the return request by 27 frames. All 14 nonblack
   pixel counts matched. Debug reported zero sanitizer errors.
-- Local probe: `build/native/dog-return`. The festival entry route and PS1
-  gameplay comparison remain open.
+- The winter route seeds an already registered dog, walks into area 227 from
+  area 51, and places the player near the organizer. Controller input starts
+  the race through event 429 and advances its results conversation.
+- Debug and Release reached the exit fade after 642 race ticks. Both returned to
+  area 227 at 17:30 with terrain after 27 frames and matching camera transforms.
+  Both 320×240 buffers restored their draw offsets and RGB555 mode.
+- The return matched 58 of 64 nonblack pixel counts. Six samples during the
+  fade differed by 1–5 pixels. All 17 settled samples counted 3,951 pixels.
+  Debug reported zero sanitizer errors.
+- Local probes are under `build/native/dog-return` and `build/native/dog-festival`.
+  The registration event and PS1 gameplay comparison remain open.
 
 ### Texture sampling, rasterization, and display
 
