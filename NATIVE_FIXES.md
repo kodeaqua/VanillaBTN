@@ -257,6 +257,8 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   and checks sprite alignment after reusing its packet address and vertex storage.
 - The same test fails at the first pixel when the renderer discards the fractions.
   The packet fixture also checks that a GTE divide overflow uses original integer XY.
+- D3D12 uses the same subpixel positions for model backface culling. The GPU
+  suite checks both orientations of a triangle whose integer winding is zero.
 - Debug and Release passed all seven native checks. The Debug farm replay reached
   tick 1848 with 10 checkpoints and no sanitizer reports. Release booted from disc.
 

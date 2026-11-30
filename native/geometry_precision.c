@@ -46,6 +46,25 @@ void vanillabtn_capture_projection(int x, int y, int z, int ratio, int ir1, int 
     projected_fifo[MAX_POLYGON_VERTICES - 1] = (ProjectedVertex){xy, projection};
 }
 
+static int subpixel_axis(ProjectedVertex vertex, unsigned axis) {
+    const int whole = (s16)(vertex.xy >> (axis * GTE_FRACTION_BITS));
+    const int fraction = (vertex.projection >> (axis * PROJECTION_FRACTION_BITS)) &
+                         PROJECTION_FRACTION_MASK;
+    return whole * (1 << PROJECTION_FRACTION_BITS) + fraction;
+}
+
+bool vanillabtn_model_is_front_facing(int winding) {
+    const ProjectedVertex *v = projected_fifo + 1;
+    if (!v[0].projection || !v[1].projection || !v[2].projection) {
+        return winding > 0;
+    }
+
+    const int x = subpixel_axis(v[0], 0), y = subpixel_axis(v[0], 1);
+    const int dx1 = subpixel_axis(v[1], 0) - x, dy1 = subpixel_axis(v[1], 1) - y;
+    const int dx2 = subpixel_axis(v[2], 0) - x, dy2 = subpixel_axis(v[2], 1) - y;
+    return (int64_t)dx1 * dy2 > (int64_t)dy1 * dx2;
+}
+
 static unsigned polygon_layout(unsigned opcode, unsigned count, unsigned *stride) {
     if ((opcode & GPU_POLYGON_MASK) != GPU_POLYGON) {
         return 0;
