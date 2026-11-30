@@ -310,6 +310,41 @@ patch_psyz_renderer(gpu_source "            tex_upload_transfer = NULL;"
     "            tex_upload_transfer = NULL;\n            tex_upload_used = 0;"
     "texture upload buffer reset")
 
+# Keep disjoint writes separate so texture sampling copies the touched regions.
+patch_psyz_renderer(gpu_source "static SDL_Rect vram_dirty = {0, 0, 0, 0};"
+    [=[enum { VRAM_DIRTY_REGION_LIMIT = 8 };
+static SDL_Rect vram_dirty_regions[VRAM_DIRTY_REGION_LIMIT];
+static unsigned vram_dirty_count;]=] "bounded VRAM dirty regions")
+patch_psyz_renderer_section(gpu_source "    if (vram_dirty.w <= 0 || vram_dirty.h <= 0) {"
+    "// mirror a native VRAM region into the scaled render target"
+    [=[    r = (SDL_Rect){x0, y0, x1 - x0, y1 - y0};
+    unsigned i = 0;
+    while (i < vram_dirty_count) {
+        if (!SDL_HasRectIntersection(&r, &vram_dirty_regions[i])) {
+            ++i;
+            continue;
+        }
+        SDL_GetRectUnion(&r, &vram_dirty_regions[i], &r);
+        vram_dirty_regions[i] = vram_dirty_regions[--vram_dirty_count];
+        i = 0;
+    }
+    if (vram_dirty_count == VRAM_DIRTY_REGION_LIMIT) {
+        // Collapse a burst to one bound when the fixed list fills.
+        for (i = 0; i < vram_dirty_count; ++i) {
+            SDL_GetRectUnion(&r, &vram_dirty_regions[i], &r);
+        }
+        vram_dirty_count = 0;
+    }
+    vram_dirty_regions[vram_dirty_count++] = r;
+}
+
+static void ResetVramDirty(void) { vram_dirty_count = 0; }
+
+]=] "merge overlapping VRAM writes")
+patch_psyz_renderer(gpu_source "            vram_sample = NULL;"
+    "            vram_sample = NULL;\n            ResetVramDirty();"
+    "discard pending sample regions when releasing VRAM")
+
 # Masked transfers keep the direct copy paths when both GP0(E6) flags are clear.
 patch_psyz_renderer(gpu_source "// places the image in tex_upload_transfer on the canvas, past the VRAM edges"
     "#include \"psyz_gpu_blend.h\"\n\n// places the image in tex_upload_transfer on the canvas, past the VRAM edges"

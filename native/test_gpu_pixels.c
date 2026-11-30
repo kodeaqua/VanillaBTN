@@ -1801,6 +1801,38 @@ static int check_indexed_page_and_palette_edges(void) {
     return failures;
 }
 
+static int check_many_dirty_regions(void) {
+    enum { REGIONS = 12, SAMPLE_WIDTH = 2, PAGE_Y = 256 };
+    u16 expected[REGIONS];
+    select_mask(0);
+    load_word_block(0, PAGE_Y, COLOR_MAX);
+    sample_vram_row(0, PAGE_Y, 0, SAMPLE_WIDTH);
+    DrawSync(0);
+
+    /* The disjoint writes exceed the dirty-region list before the first sample. */
+    for (int i = 0; i < REGIONS; ++i) {
+        expected[i] = rgb555(0, i + 1, COLOR_MAX - i);
+        load_word_block(i * TEXTURE_PAGE_X_STEP, PAGE_Y, expected[i]);
+    }
+    for (int i = 0; i < REGIONS; ++i) {
+        sample_vram_row(i * TEXTURE_PAGE_X_STEP, PAGE_Y, i, SAMPLE_WIDTH);
+    }
+    RECT result = {COPY_SAMPLE_X, TILE_ORIGIN, SAMPLE_WIDTH, REGIONS};
+    u16 pixels[REGIONS * SAMPLE_WIDTH];
+    u_long transfer[REGIONS * SAMPLE_WIDTH * sizeof(u16) / sizeof(u_long)] = {0};
+    StoreImage(&result, transfer);
+    DrawSync(0);
+    memcpy(pixels, transfer, sizeof(pixels));
+    for (int i = 0; i < REGIONS * SAMPLE_WIDTH; ++i) {
+        if (pixels[i] != expected[i / SAMPLE_WIDTH]) {
+            fprintf(stderr, "dirty VRAM region %d: got %04x, expected %04x\n", i / SAMPLE_WIDTH,
+                    pixels[i], expected[i / SAMPLE_WIDTH]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void set_area_start(int x, int y) { draw_gp0(0xe3000000u | x | (y << 10)); }
 
 static void set_area_end(int x, int y) { draw_gp0(0xe4000000u | x | (y << 10)); }
@@ -1963,6 +1995,7 @@ int main(void) {
     failures += check_direct_page_wrap();
     failures += check_indexed_page_and_clut_wrap();
     failures += check_indexed_page_and_palette_edges();
+    failures += check_many_dirty_regions();
     failures += check_color_arithmetic();
     failures += check_draw_area_registers();
     failures += check_signed_draw_offsets();

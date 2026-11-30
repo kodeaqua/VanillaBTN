@@ -98,8 +98,10 @@ static bool UploadTriangleData(SDL_GPUCommandBuffer *cmd, const Vertex *vertices
     const SDL_GPUBufferRegion idx_dst = {.buffer = ibuf, .size = idx_size};
     SDL_UploadToGPUBuffer(copy, &vtx_src, &vtx_dst, true);
     SDL_UploadToGPUBuffer(copy, &idx_src, &idx_dst, true);
-    if (sync_vram_sample && vram_dirty.w > 0 && vram_dirty.h > 0) {
-        CopyTargetRegion(copy, vram_render, vram_sample, vram_dirty);
+    if (sync_vram_sample) {
+        for (unsigned i = 0; i < vram_dirty_count; ++i) {
+            CopyTargetRegion(copy, vram_render, vram_sample, vram_dirty_regions[i]);
+        }
         ResetVramDirty();
     }
     SDL_EndGPUCopyPass(copy);

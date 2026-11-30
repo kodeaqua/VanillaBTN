@@ -488,7 +488,7 @@ Use repeated area transitions for the following measurements.
 - [ ] **Read completion and cancellation.** Trace an area read interrupted by a new
   scene request. Check the next read's offset, byte count, destination lifetime,
   and completion event before allowing a worker or cache to service the request.
-- [ ] **GPU residency and invalidation.** Count texture and palette upload bytes on a
+- [x] **GPU residency and invalidation.** Count texture and palette upload bytes on a
   stationary frame and after a palette edit. Reuse unchanged content and invalidate
   the affected region when the game writes it, including overlapping VRAM aliases.
   - Texture uploads now append to unused ranges in the 2 MiB transfer buffer and cycle
@@ -497,6 +497,16 @@ Use repeated area transitions for the following measurements.
   - Median startup texture-map time fell from 179.9 ms to 0.095 ms. The same 540 replay
     ticks, 18 RGB555 frame checksums, and upload byte totals matched across the paired
     runs. The pixel suite checks queued uploads that cross the buffer boundary.
+  - The sample cache tracks up to eight dirty rectangles. At 72 Hz, 39 farm
+    submissions with a fixed camera and player copied 30,037,836 bytes, down from
+    81,148,208, with the same 162,312 bytes of uploads.
+  - Copy commands rose from 58 to 253 within the existing copy passes. Three paired
+    farm replays matched across 1,515 ticks and 15 RGB555 frame checksums.
+  - A synthetic stationary sprite needed zero uploads over 12 frames. Editing one
+    wrapped palette entry uploaded four bytes and reduced snapshot copy bytes from
+    135,680 to 65,540. The first sample saw the updated RGB555 word.
+  - The GPU pixel test verifies 12 disjoint writes through the capacity fallback.
+    The existing wrapped texture, CLUT, and mask probes exercise alias invalidation.
 - [ ] **GPU waits and readbacks.** Attribute each expensive wait to its consumer.
   For example, inspect the palette reads around `StoreImage` in `clut.c`. Compare
   wait duration and pixel output before and after reducing a redundant transfer.
