@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 /* Native PS1 SEQ (pQES) sequencer backed by PsyZ VAB and SPU voice calls. */
+enum { VANILLABTN_SEQ_TICK_HZ = 60 };
 
 typedef struct VanillabtnSeqProg {
     uint8_t tones;
@@ -64,11 +65,13 @@ void vanillabtn_seq_set_vol(short handle, short voll, short volr);
 void vanillabtn_seq_tick(void);
 
 #ifdef __psyz
+void vanillabtn_spu_set_seq_tick(void (*tick)(void));
 void vanillabtn_seq_init_psyz(void);
 short vanillabtn_seq_vab_open_head(unsigned char *addr, short vab_id);
 void vanillabtn_seq_vab_close(short vab_id);
 void vanillabtn_seq_all_key_off(short mode);
 void vanillabtn_seq_set_stereo_psyz(int stereo);
+long vanillabtn_seq_spu_key_status(uint32_t mask);
 #endif
 
 #ifdef __cplusplus

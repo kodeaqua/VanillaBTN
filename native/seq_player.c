@@ -17,7 +17,6 @@ enum {
     SEQ_MAX_TONES_PER_PROG = 16,
     SEQ_HEADER_SIZE = 15,
     SEQ_MAX_EVENTS_PER_TICK = 256,
-    SEQ_TICK_HZ = 60,
     SEQ_US_PER_SEC = 1000000,
     SEQ_VOL_MAX = 127,
     SEQ_PAN_CENTER = 64,
@@ -646,7 +645,7 @@ static void seq_step_slot(short handle, char status[SEQ_TOTAL_VOICES]) {
         uint8_t hi;
         uint8_t channel;
 
-        uint64_t pulse_duration = (uint64_t)slot->tempo_us * SEQ_TICK_HZ;
+        uint64_t pulse_duration = (uint64_t)slot->tempo_us * VANILLABTN_SEQ_TICK_HZ;
         uint64_t event_delay = slot->delta_remaining * pulse_duration;
         if (event_delay > time_left) {
             slot->delta_remaining -= (uint32_t)(time_left / pulse_duration);
@@ -768,7 +767,7 @@ static void seq_step_slot(short handle, char status[SEQ_TOTAL_VOICES]) {
             goto end_track;
         }
     }
-    slot->pulse_remainder = time_left % ((uint64_t)slot->tempo_us * SEQ_TICK_HZ);
+    slot->pulse_remainder = time_left % ((uint64_t)slot->tempo_us * VANILLABTN_SEQ_TICK_HZ);
     return;
 
 end_track:
@@ -1107,22 +1106,25 @@ static const VanillabtnSeqBackend psyz_seq_backend = {
 void vanillabtn_seq_init_psyz(void) {
     vanillabtn_seq_set_backend(&psyz_seq_backend);
     vanillabtn_seq_reset();
-    SsSetTickCallback(vanillabtn_seq_tick);
 }
 
 short vanillabtn_seq_vab_open_head(unsigned char *addr, short vab_id) {
+    Psyz_AudioLock();
     short id = SsVabOpenHead(addr, vab_id);
 
     if (id >= 0 && addr != NULL) {
         const VabHdr *hdr = (const VabHdr *)addr;
         vanillabtn_seq_register_vab_mvol(id, hdr->mvol);
     }
+    Psyz_AudioUnlock();
     return id;
 }
 
 void vanillabtn_seq_vab_close(short vab_id) {
+    Psyz_AudioLock();
     vanillabtn_seq_unregister_vab(vab_id);
     SsVabClose(vab_id);
+    Psyz_AudioUnlock();
 }
 
 void vanillabtn_seq_all_key_off(short mode) {
@@ -1133,11 +1135,20 @@ void vanillabtn_seq_all_key_off(short mode) {
 }
 
 void vanillabtn_seq_set_stereo_psyz(int stereo) {
+    Psyz_AudioLock();
     if (stereo) {
         SsSetStereo();
     } else {
         SsSetMono();
     }
     vanillabtn_seq_set_stereo(stereo);
+    Psyz_AudioUnlock();
+}
+
+long vanillabtn_seq_spu_key_status(uint32_t mask) {
+    Psyz_AudioLock();
+    long status = SpuGetKeyStatus(mask);
+    Psyz_AudioUnlock();
+    return status;
 }
 #endif

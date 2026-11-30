@@ -143,7 +143,11 @@ static s16 tone_voice = SOUND_LAST_VOICE;
 void sound_init(void) {
     SsInit();
     SsSetTableSize(sound_table, 6, 1);
+#ifdef __psyz
+    SsSetTickMode(SS_NOTICK0);
+#else
     SsSetTickMode(1);
+#endif
     sound_reserve_voice(0x16);
     sound_load_state = SOUND_LOAD_IDLE;
     sound_ss_running = 0;
@@ -304,10 +308,16 @@ s32 sound_seq_start(s32 sound_id, s32 slot_id, s32 left, s32 right, s32 handle) 
     index = slot_id + sound_id;
     old_handle = handle;
     if (handles[index] == SEQ_FREE) {
+#ifdef __psyz
+        Psyz_AudioLock();
+#endif
         SsUtAllKeyOff(0);
         SsSeqSetVol(seq_slots[sound_id].seqHandle, left, right);
         SsSeqStop(seq_slots[sound_id].seqHandle);
         SsSeqPlay(seq_slots[sound_id].seqHandle, 1, 0);
+#ifdef __psyz
+        Psyz_AudioUnlock();
+#endif
         handles[index] = SEQ_PLAYING;
         seq_handles[index] = old_handle;
     }
@@ -441,8 +451,14 @@ static signed int sound_voice_key_off(signed int vabId, signed int voice, signed
 /* Silence `voice` and key it off. Returns -1 if libsnd rejects the key off. */
 s32 sound_voice_stop(s16 voice) {
     s32 result;
+#ifdef __psyz
+    Psyz_AudioLock();
+#endif
     SsUtSetVVol(voice, 0, 0);
     result = SsUtKeyOffV(voice);
+#ifdef __psyz
+    Psyz_AudioUnlock();
+#endif
     if (result < 0) return -1;
     return 0;
 }
@@ -452,7 +468,13 @@ static signed int sound_stub_2(void) {
 }
 
 signed int sound_voice_set_volume(signed short voice, signed short voll, signed short volr) {
+#ifdef __psyz
+    Psyz_AudioLock();
+#endif
     SsUtSetVVol(voice, voll, volr);
+#ifdef __psyz
+    Psyz_AudioUnlock();
+#endif
     return 0;
 }
 
@@ -475,7 +497,11 @@ s32 sound_update(void) {
 #endif
     }
     if (sound_ss_running == 0) {
+#ifdef __psyz
+        vanillabtn_spu_set_seq_tick(vanillabtn_seq_tick);
+#else
         SsStart();
+#endif
     }
     sound_ss_running = 1;
     if (sound_stereo != 0) {
@@ -552,6 +578,9 @@ static s32 sound_release_all(void) {
     s32 vabsLeft;
     s32 sentinel;
 
+#ifdef __psyz
+    vanillabtn_spu_set_seq_tick(NULL);
+#endif
     SsSetMVol(0, 0);
     soundId = 0;
     slotId = 0;
@@ -577,7 +606,13 @@ static s32 sound_release_all(void) {
         slotsLeft -= 1;
         slotEntry += 1;
     } while (slotsLeft >= 0);
+#ifdef __psyz
+    Psyz_AudioLock();
+    SsSeqCalledTbyT(); /* Apply the key-offs queued during shutdown. */
+    Psyz_AudioUnlock();
+#else
     SsEnd();
+#endif
     sentinel = -1;
     sound_ss_running = 0;
     vabEntry = vab_ids;
@@ -879,7 +914,13 @@ static s32 sound_vab_stream_step(void) {
             break;
         case VAB_STREAM_READ_WAIT:
             if (afile_read_async(SOUND_FILE_ENTRY, stream->offset, stream->chunkSize, stream->dest, 0) == 1) {
+#ifdef __psyz
+                Psyz_AudioLock();
+#endif
                 SsVabTransBodyPartly(stream->dest, stream->chunkSize, stream->vabId);
+#ifdef __psyz
+                Psyz_AudioUnlock();
+#endif
                 vab_stream_copy = *stream;
                 stream->state = VAB_STREAM_READ_START;
 #ifdef __psyz
