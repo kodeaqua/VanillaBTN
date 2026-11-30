@@ -70,6 +70,17 @@ bool vanillabtn_model_is_front_facing(int winding) {
                : winding > 0;
 }
 
+bool vanillabtn_model_needs_clipping(u32 flags) {
+    enum {
+        SCREEN_X_SATURATION = 1u << 14,
+        SCREEN_Y_SATURATION = 1u << 13,
+        DIVIDE_OVERFLOW = 1u << 17,
+        TRANSFORM_OVERFLOW = 0x7e000000u,
+    };
+    return (flags & (SCREEN_X_SATURATION | SCREEN_Y_SATURATION | DIVIDE_OVERFLOW)) &&
+           !(flags & TRANSFORM_OVERFLOW);
+}
+
 static unsigned polygon_layout(unsigned opcode, unsigned count, unsigned *stride) {
     if ((opcode & GPU_POLYGON_MASK) != GPU_POLYGON) {
         return 0;

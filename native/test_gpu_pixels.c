@@ -1051,6 +1051,38 @@ static int check_clipped_model(void) {
     return 0;
 }
 
+static int check_saturated_model_clip(void) {
+    enum { DEPTH = 256, OFFSCREEN = 1200, PACKET_SPACE = 256, FLAT_RED = 0x000000ff };
+    const u32 source[] = {0x21010000, FLAT_RED, 0x00010000, 2};
+    SVECTOR vertices[] = {{0, 0, DEPTH, 0}, {OFFSCREEN, 0, DEPTH, 0}, {0, OFFSCREEN, DEPTH, 0}};
+    set_test_projection();
+    select_draw_mode(0, 0);
+    DRAWENV draw;
+    SetDefDrawEnv(&draw, 0, 0, DRAW_SIZE, DRAW_SIZE);
+    ClearImage(&draw.clip, 0, 0, 0);
+    Psyz_GteLdv3(&vertices[0], &vertices[1], &vertices[2]);
+    Psyz_GteRtpt();
+    _Alignas(OT_TYPE) u8 packets[PACKET_SPACE];
+    OT_TYPE slot;
+    ClearOTagR(&slot, 1);
+    if (!vanillabtn_model_needs_clipping(Psyz_GteReadflg()) ||
+        !vanillabtn_clip_model_tmd(vertices, SDL_arraysize(vertices), (const u8 *)source, &draw,
+                                  &slot, packets, sizeof(packets))) {
+        fputs("screen-edge clipping dropped a saturated model triangle\n", stderr);
+        return 1;
+    }
+    DrawOTag(&slot);
+
+    u16 inside[TILE_PIXELS], outside[TILE_PIXELS];
+    read_tile(DRAW_SIZE - TILE_SIZE, DRAW_SIZE - TILE_SIZE, inside);
+    read_tile(0, 0, outside);
+    if (inside[0] != rgb555(COLOR_MAX, 0, 0) || outside[0] != 0) {
+        fprintf(stderr, "screen-edge clipping produced %04x, %04x\n", inside[0], outside[0]);
+        return 1;
+    }
+    return 0;
+}
+
 static int check_gte_near_plane(void) {
     enum {
         DIV_OVERFLOW = 1u << 17,
@@ -2024,6 +2056,7 @@ int main(void) {
     failures += check_copy_visibility();
     failures += check_gte_near_plane();
     failures += check_clipped_model();
+    failures += check_saturated_model_clip();
     failures += check_projection_transport();
     failures += check_subpixel_model_winding();
     failures += check_subpixel_model_draw();
