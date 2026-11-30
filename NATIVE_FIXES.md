@@ -511,6 +511,8 @@ Reference the [SPU](https://psx-spx.consoledev.net/soundprocessingunitspu/) and
     state under the audio lock. A synthetic disc checks stop and channel replacement.
   - The same fixture checks `GetlocP` through the game's fast command and sync path.
     It reports the current XA sector after the decoder skips a different channel.
+  - The decoder drains the marked final XA sector and stops. The fixture puts
+    audio with the same file and channel numbers beyond EOF and verifies the boundary.
 - [ ] **Music and effect ownership.** Trigger repeated tool sounds over sustained
   music, then pause and exit. Trace voice allocation, release, pan, and envelope.
   Compare an audio capture and ensure stopping the old scene releases its voices.

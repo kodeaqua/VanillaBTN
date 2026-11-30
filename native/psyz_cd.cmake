@@ -53,6 +53,42 @@ patch_psyz_cd([=[        xa.filter_file = param[0];
         xa.filter_channel = param[1];
         Psyz_AudioUnlock();]=] "XA filter update")
 
+# Drain the selected stream at its EOF before looking at the next sector.
+patch_psyz_cd("int stream_ended;   // filtered file/channel ran out, emit silence"
+    "int stream_ended;   // reading, EOF pending, or resampler drained" "XA end state field")
+patch_psyz_cd([=[static int xa_read_and_decode_sector(void) {]=] [=[
+enum { XA_STREAM_READING, XA_STREAM_END, XA_STREAM_DRAINED };
+
+static int xa_read_and_decode_sector(void) {
+    enum { XA_SUBMODE_EOF = 0x80, XA_RESAMPLER_TAIL = 2 };]=] "XA end states")
+patch_psyz_cd("while (!xa.stream_ended)" "while (xa.stream_ended == XA_STREAM_READING)"
+    "XA sector scan limit")
+patch_psyz_cd("            return 0; // EOF or short read"
+    "            xa.stream_ended = XA_STREAM_END;\n            break;" "XA physical EOF")
+patch_psyz_cd("                xa.stream_ended = 1;"
+    "                xa.stream_ended = XA_STREAM_END;" "XA exhausted sector scan")
+patch_psyz_cd([=[        xa.decoded_pos = 0;
+        return 1;
+    }
+    memset(xa.decoded, 0, sizeof(xa.decoded));
+    xa.decoded_count = XA_DECODED_MAX_FRAMES / 2;
+    xa.decoded_pos = 0;
+    return 1;]=] [=[        xa.decoded_pos = 0;
+        if (submode & XA_SUBMODE_EOF) {
+            xa.stream_ended = XA_STREAM_END;
+        }
+        return 1;
+    }
+    if (xa.stream_ended == XA_STREAM_DRAINED || xa.decoded_count == 0) {
+        return 0;
+    }
+    /* Feed the Hermite lookahead once so the final samples can play out. */
+    xa.stream_ended = XA_STREAM_DRAINED;
+    xa.decoded_count = XA_RESAMPLER_TAIL;
+    xa.decoded_pos = 0;
+    memset(xa.decoded, 0, XA_RESAMPLER_TAIL * 2 * sizeof(*xa.decoded));
+    return 1;]=] "XA final sector and resampler tail")
+
 # Give CdLastCom and CdSync the response for this command, including short status replies.
 patch_psyz_cd([=[    CD_sync(0, 0);
     switch (com) {]=] [=[    CD_sync(0, 0);

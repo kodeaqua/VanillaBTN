@@ -20,7 +20,7 @@ static void write_xa_sector(FILE *image, unsigned char channel, unsigned char sa
     sector[15] = 2;
     sector[SUBHEADER] = 1;
     sector[SUBHEADER + 1] = channel;
-    sector[SUBHEADER + 2] = 0x64; /* realtime Form 2 audio */
+    sector[SUBHEADER + 2] = 0xe4; /* last realtime Form 2 audio sector */
     sector[SUBHEADER + 3] = 1;    /* stereo, 37.8 kHz, 4-bit */
     memcpy(sector + SUBHEADER + 4, sector + SUBHEADER, 4);
     for (int block = 0; block < XA_BLOCKS; block++) {
@@ -43,8 +43,8 @@ static void check_xa_location(int sector) {
 }
 
 static void check_xa_handoff(int first_sector) {
-    enum { FRAMES = 32, XA_SAMPLE_SCALE = 4096 };
-    short samples[FRAMES * 2];
+    enum { FRAMES = 32, XA_SAMPLE_SCALE = 4096, TAIL_FRAMES = 4096 };
+    short samples[TAIL_FRAMES * 2];
     CdlLOC start;
     unsigned char mode = CdlModeRT | CdlModeSF;
     unsigned char filter[] = {1, 0};
@@ -71,13 +71,17 @@ static void check_xa_handoff(int first_sector) {
     memset(status, 0xa5, sizeof(status));
     assert(CdControlB(CdlSetfilter, filter, status) == 1);
     assert(status[1] == 0xa5);
+    const size_t tail = Psyz_CdPullSamples(samples, TAIL_FRAMES);
+    assert(tail > FRAMES && tail < TAIL_FRAMES);
+    assert(samples[(tail - FRAMES) * 2] == XA_SAMPLE_SCALE);
+    assert(Psyz_CdPullSamples(samples, FRAMES) == 0);
     assert(CdStandby() == 1);
     Psyz_AudioDestroy();
 }
 
 int main(int argc, char **argv) {
     enum { RAW_SECTOR_SIZE = 2352, MODE1_PAYLOAD_OFFSET = 16 };
-    enum { OLD_SECTOR = 1, NEW_SECTOR = 4, FIRST_XA_SECTOR = 6, SECTOR_COUNT = 8 };
+    enum { OLD_SECTOR = 1, NEW_SECTOR = 4, FIRST_XA_SECTOR = 6, SECTOR_COUNT = 9 };
     enum { OLD_SIZE = DISC_SECTOR_SIZE, NEW_SIZE = 2 * DISC_SECTOR_SIZE };
     static const char cue_path[] = "./archive-test.cue";
     static const char image_path[] = "archive-test.bin";
@@ -107,6 +111,7 @@ int main(int argc, char **argv) {
     }
     write_xa_sector(image, 0, 0x33);
     write_xa_sector(image, 1, 0x11);
+    write_xa_sector(image, 1, 0x55);
     assert(fclose(image) == 0);
     FILE *cue;
     assert(fopen_s(&cue, cue_path, "w") == 0);
