@@ -588,6 +588,9 @@ Use repeated area transitions for the following measurements.
     135,680 to 65,540. The first sample saw the updated RGB555 word.
   - The GPU pixel test verifies 12 disjoint writes through the capacity fallback.
     The existing wrapped texture, CLUT, and mask probes exercise alias invalidation.
+  - Mesh uploads and clears reuse unused vertex and index ranges. SDL cycles
+    backing storage on wrap. The pixel test crosses both capacity limits before
+    reading back the first mesh, the last mesh, and a clear.
 - [ ] **GPU waits and readbacks.** Attribute each expensive wait to its consumer.
   For example, inspect the palette reads around `StoreImage` in `clut.c`. Compare
   wait duration and pixel output before and after reducing a redundant transfer.

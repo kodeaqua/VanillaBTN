@@ -485,10 +485,43 @@ patch_psyz_renderer_section(gpu_source
 
 ]=] "wrapped and overlapping VRAM copies")
 
+# Keep small mesh uploads in unused ranges of the current backing buffers.
+patch_psyz_renderer(gpu_source "static SDL_GPUBuffer* clear_vbuf = NULL;"
+    [=[typedef struct {
+    Uint32 vertices, indices;
+} MeshOffsets;
+static MeshOffsets mesh_used;
+
+static bool UploadMesh(SDL_GPUCommandBuffer* cmd, const Vertex* vertices, Uint32 n_vertices,
+                       const u16* indices, Uint32 n_indices, bool sync_vram_sample,
+                       MeshOffsets* offsets);]=] "shared mesh buffer offsets")
+patch_psyz_renderer_section(gpu_source "    const SDL_GPUBufferCreateInfo clear_vbuf_info = {"
+    "        ERRORF(\"SDL_CreateGPUBuffer: %s\", SDL_GetError());"
+    "    if (!vbuf || !ibuf) {\n" "reuse the vertex buffer for clears")
+patch_psyz_renderer_section(gpu_source
+    "    Vertex* map = SDL_MapGPUTransferBuffer(device, vtx_transfer, true);"
+    "    const SDL_GPUColorTargetInfo target_info = {"
+    [=[    MeshOffsets offsets;
+    if (!UploadMesh(cmd, quad, SDL_arraysize(quad), NULL, 0, false, &offsets)) {
+        return;
+    }
+
+]=] "clear mesh upload")
+patch_psyz_renderer(gpu_source "    const SDL_GPUBufferBinding vb = {.buffer = clear_vbuf};"
+    "    const SDL_GPUBufferBinding vb = {.buffer = vbuf, .offset = offsets.vertices};"
+    "clear vertex range")
+patch_psyz_renderer_section(gpu_source "        if (clear_vbuf) {"
+    "        if (vtx_transfer) {" "" "obsolete clear buffer")
+patch_psyz_renderer(gpu_source "            vtx_transfer = NULL;"
+    "            vtx_transfer = NULL;\n            mesh_used = (MeshOffsets){0};"
+    "reset mesh offsets when releasing the buffers")
+
 patch_psyz_renderer_section(gpu_source
     "    u8* map = SDL_MapGPUTransferBuffer(device, vtx_transfer, true);"
     "    const SDL_GPUColorTargetInfo target = {\n        .texture = fb_index >= 0"
-    [=[    if (!UploadTriangleData(cmd, vertex_buf, n_vertices, index_buf, n_indices, batch_has_texture)) {
+    [=[    MeshOffsets offsets;
+    if (!UploadMesh(cmd, vertex_buf, n_vertices, index_buf, n_indices, batch_has_texture,
+                    &offsets)) {
         return;
     }
 
@@ -515,7 +548,7 @@ set(triangle_runs [=[    const float grid_scale_x = GetDrawGridXScale();
     };
     const FbOrigin shift = fb_index >= 0 ? canvas_shift[fb_index] : (FbOrigin){0};
     if (!SDL_GetRectIntersection(&clip, &target_rect, &clip) ||
-        !RenderTriangleRuns(cmd, &target, &viewport, &clip, offset_ubo, scaled_size, shift)) {
+        !RenderTriangleRuns(cmd, &target, &viewport, &clip, offset_ubo, scaled_size, shift, offsets)) {
         Draw_ResetBuffer();
         return;
     }

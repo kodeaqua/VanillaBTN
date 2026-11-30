@@ -914,6 +914,33 @@ static int check_clear_draw_order(void) {
     return failures;
 }
 
+static int check_mesh_upload_wrap(void) {
+    enum { ROWS = 18, COLUMNS = DRAW_SIZE / TILE_SIZE, CLEAR_Y = DRAW_SIZE - TILE_SIZE };
+    select_draw_mode(0, 0);
+    for (int row = 0; row < ROWS; ++row) {
+        const int y = TILE_ORIGIN + row * TILE_SIZE;
+        const unsigned red = row < ROWS / 2 ? RGB888_MAX : 0;
+        const unsigned blue = RGB888_MAX - red;
+        for (int col = 0; col < COLUMNS; ++col) {
+            draw_tile(col * TILE_SIZE, y, red, 0, blue, 0);
+        }
+        /* A clear flushes the mesh while keeping previous uploads in flight. */
+        RECT fill = {row * TILE_SIZE, CLEAR_Y, TILE_SIZE, TILE_SIZE};
+        ClearImage(&fill, 0, RGB888_MAX, 0);
+    }
+
+    u16 first[TILE_PIXELS], last[TILE_PIXELS], clear[TILE_PIXELS];
+    read_tile(0, TILE_ORIGIN, first);
+    read_tile(DRAW_SIZE - TILE_SIZE, TILE_ORIGIN + (ROWS - 1) * TILE_SIZE, last);
+    read_tile((ROWS - 1) * TILE_SIZE, CLEAR_Y, clear);
+    if (first[0] != rgb555(COLOR_MAX, 0, 0) || last[0] != rgb555(0, 0, COLOR_MAX) ||
+        clear[0] != rgb555(0, COLOR_MAX, 0)) {
+        fprintf(stderr, "mesh buffer wrap: got %04x, %04x, %04x\n", first[0], last[0], clear[0]);
+        return 1;
+    }
+    return 0;
+}
+
 static int check_copy_visibility(void) {
     enum { COPY_X = 64, COPY_Y = 256, SAMPLE_X = TILE_ORIGIN + TILE_SIZE };
     RECT source = {TILE_ORIGIN, TILE_ORIGIN, TILE_SIZE, TILE_SIZE};
@@ -2028,5 +2055,6 @@ int main(void) {
     failures += check_scaled_canvas_blend();
     failures += check_signed_draw_offsets();
     failures += check_queued_texture_uploads();
+    failures += check_mesh_upload_wrap();
     return failures != 0;
 }

@@ -76,28 +76,49 @@ static void CopyTargetRegion(SDL_GPUCopyPass *pass, SDL_GPUTexture *source,
     CopyTextureRegion(pass, source, destination, area, (SDL_Point){area.x, area.y});
 }
 
-static bool UploadTriangleData(SDL_GPUCommandBuffer *cmd, const Vertex *vertices, Uint32 n_vertices,
-                               const u16 *indices, Uint32 n_indices, bool sync_vram_sample) {
-    u8 *map = SDL_MapGPUTransferBuffer(device, vtx_transfer, true);
+static bool UploadMesh(SDL_GPUCommandBuffer *cmd, const Vertex *vertices, Uint32 n_vertices,
+                       const u16 *indices, Uint32 n_indices, bool sync_vram_sample,
+                       MeshOffsets *offsets) {
+    enum {
+        VERTEX_BYTES = MAX_VERTEX_COUNT * sizeof(Vertex),
+        INDEX_BYTES = MAX_INDEX_COUNT * sizeof(u16),
+        COPY_ALIGN = sizeof(Uint32),
+    };
+    const Uint32 vtx_size = n_vertices * sizeof(*vertices);
+    const Uint32 idx_size = n_indices * sizeof(*indices);
+    const Uint32 idx_space = (idx_size + COPY_ALIGN - 1) & ~(Uint32)(COPY_ALIGN - 1);
+    const bool cycle_vertices = vtx_size > VERTEX_BYTES - mesh_used.vertices;
+    const bool cycle_indices = idx_space > INDEX_BYTES - mesh_used.indices;
+    *offsets = (MeshOffsets){
+        .vertices = cycle_vertices ? 0 : mesh_used.vertices,
+        .indices = cycle_indices ? 0 : mesh_used.indices,
+    };
+    /* Upload ranges remain in use until their recorded draw or copy finishes. */
+    u8 *map = SDL_MapGPUTransferBuffer(device, vtx_transfer, cycle_vertices || cycle_indices);
     if (!map) {
         ERRORF("SDL_MapGPUTransferBuffer: %s", SDL_GetError());
         return false;
     }
-    const Uint32 vtx_size = n_vertices * sizeof(*vertices);
-    const Uint32 idx_size = n_indices * sizeof(*indices);
-    const Uint32 idx_offset = MAX_VERTEX_COUNT * sizeof(Vertex);
-    memcpy(map, vertices, vtx_size);
-    memcpy(map + idx_offset, indices, idx_size);
+    const Uint32 idx_src_offset = VERTEX_BYTES + offsets->indices;
+    memcpy(map + offsets->vertices, vertices, vtx_size);
+    if (idx_size) {
+        memcpy(map + idx_src_offset, indices, idx_size);
+    }
     SDL_UnmapGPUTransferBuffer(device, vtx_transfer);
 
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTransferBufferLocation vtx_src = {.transfer_buffer = vtx_transfer};
-    const SDL_GPUBufferRegion vtx_dst = {.buffer = vbuf, .size = vtx_size};
-    const SDL_GPUTransferBufferLocation idx_src = {.transfer_buffer = vtx_transfer,
-                                                   .offset = idx_offset};
-    const SDL_GPUBufferRegion idx_dst = {.buffer = ibuf, .size = idx_size};
-    SDL_UploadToGPUBuffer(copy, &vtx_src, &vtx_dst, true);
-    SDL_UploadToGPUBuffer(copy, &idx_src, &idx_dst, true);
+    const SDL_GPUTransferBufferLocation vtx_src = {
+        .transfer_buffer = vtx_transfer, .offset = offsets->vertices};
+    const SDL_GPUBufferRegion vtx_dst = {
+        .buffer = vbuf, .offset = offsets->vertices, .size = vtx_size};
+    SDL_UploadToGPUBuffer(copy, &vtx_src, &vtx_dst, cycle_vertices);
+    if (idx_size) {
+        const SDL_GPUTransferBufferLocation idx_src = {
+            .transfer_buffer = vtx_transfer, .offset = idx_src_offset};
+        const SDL_GPUBufferRegion idx_dst = {
+            .buffer = ibuf, .offset = offsets->indices, .size = idx_size};
+        SDL_UploadToGPUBuffer(copy, &idx_src, &idx_dst, cycle_indices);
+    }
     if (sync_vram_sample) {
         for (unsigned i = 0; i < vram_dirty_count; ++i) {
             CopyTargetRegion(copy, vram_render, vram_sample, vram_dirty_regions[i]);
@@ -105,6 +126,7 @@ static bool UploadTriangleData(SDL_GPUCommandBuffer *cmd, const Vertex *vertices
         ResetVramDirty();
     }
     SDL_EndGPUCopyPass(copy);
+    mesh_used = (MeshOffsets){offsets->vertices + vtx_size, offsets->indices + idx_space};
     return true;
 }
 
@@ -117,7 +139,8 @@ typedef struct {
 static void RenderTargetTriangles(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTargetInfo *target,
                                   const SDL_GPUViewport *viewport, const SDL_Rect *clip,
                                   const float offset_ubo[6], SDL_Rect background,
-                                  FragmentDrawState state, Uint32 first, Uint32 count) {
+                                  FragmentDrawState state, MeshOffsets offsets, Uint32 first,
+                                  Uint32 count) {
     SDL_GPUTexture *snapshot = vram_sample;
     if (background.w > 0 && background.h > 0) {
         snapshot = blend_background;
@@ -135,8 +158,8 @@ static void RenderTargetTriangles(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorT
     }
     SDL_SetGPUScissor(pass, clip);
     SDL_BindGPUGraphicsPipeline(pass, pipe_tri);
-    const SDL_GPUBufferBinding vb = {.buffer = vbuf};
-    const SDL_GPUBufferBinding ib = {.buffer = ibuf};
+    const SDL_GPUBufferBinding vb = {.buffer = vbuf, .offset = offsets.vertices};
+    const SDL_GPUBufferBinding ib = {.buffer = ibuf, .offset = offsets.indices};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, SDL_arraysize(samplers));
@@ -148,7 +171,8 @@ static void RenderTargetTriangles(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorT
 
 static bool RenderTriangleRuns(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTargetInfo *target,
                                const SDL_GPUViewport *viewport, const SDL_Rect *clip,
-                               const float offset_ubo[6], PsyzSize target_size, FbOrigin shift) {
+                               const float offset_ubo[6], PsyzSize target_size, FbOrigin shift,
+                               MeshOffsets offsets) {
     enum { TRIANGLE_INDEX_COUNT = 3 };
     const FragmentDrawState state = {vram_mask_flags, 1.0f / (float)internal_res, shift.x, shift.y};
     int first_read = 0;
@@ -179,7 +203,7 @@ static bool RenderTriangleRuns(SDL_GPUCommandBuffer *cmd, const SDL_GPUColorTarg
             end += TRIANGLE_INDEX_COUNT;
         }
 
-        RenderTargetTriangles(cmd, target, viewport, clip, offset_ubo, background, state,
+        RenderTargetTriangles(cmd, target, viewport, clip, offset_ubo, background, state, offsets,
                               (Uint32)first, (Uint32)(end - first));
         first = end;
     }
@@ -204,8 +228,9 @@ static bool RenderMaskedTransfer(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *text
         {.x = right, .y = bottom, .u = u_end, .v = v_end},
     };
     static const u16 indices[] = {0, 1, 2, 1, 3, 2};
-    if (!UploadTriangleData(cmd, quad, SDL_arraysize(quad), indices, SDL_arraysize(indices),
-                            false)) {
+    MeshOffsets offsets;
+    if (!UploadMesh(cmd, quad, SDL_arraysize(quad), indices, SDL_arraysize(indices), false,
+                    &offsets)) {
         return false;
     }
 
@@ -217,7 +242,8 @@ static bool RenderMaskedTransfer(SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *text
     const float offset_ubo[6] = {0.0f, 0.0f, 0.0f, 0.0f, (float)size.w, (float)size.h};
     const FragmentDrawState state = {vram_mask_flags | VRAM_RAW_TRANSFER, 1.0f, 0, 0};
     RenderTargetTriangles(cmd, &target, NULL, &destination, offset_ubo,
-                          check ? destination : (SDL_Rect){0}, state, 0, SDL_arraysize(indices));
+                          check ? destination : (SDL_Rect){0}, state, offsets, 0,
+                          SDL_arraysize(indices));
     return true;
 }
 
