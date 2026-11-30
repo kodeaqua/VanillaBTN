@@ -5,11 +5,10 @@ set(psyz_gpu_common "${psyz_platform}/sdl3_common.h")
 set(psyz_gpu_draw "${psyz_platform}/sdl3_draw.h")
 set(psyz_gpu_api "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/include/libgpu.h")
 set(psyz_upstream_shader "${psyz_platform}/shaders/psx_frag_dxil.h")
-set(psyz_patched_shader "${CMAKE_CURRENT_LIST_DIR}/shaders/psx_frag.dxil")
 set(psyz_gpu_build "${CMAKE_CURRENT_BINARY_DIR}/psyz-win-gpu")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${psyz_gpu_source}" "${psyz_gpu_common}" "${psyz_gpu_draw}" "${psyz_gpu_api}"
-    "${psyz_upstream_shader}" "${psyz_patched_shader}")
+    "${psyz_upstream_shader}")
 
 function(patch_psyz_renderer source expected replacement description)
     string(FIND "${${source}}" "${expected}" first_match)
@@ -48,12 +47,19 @@ if(NOT upstream_shader_hash STREQUAL "9b43a002d7268da9333226b2a78dad3ea856ac8350
     message(FATAL_ERROR "The patched pixel shader requires the PsyZ 00fb42e Windows shader.")
 endif()
 
-file(READ "${psyz_patched_shader}" shader_hex HEX)
-string(REGEX REPLACE "(..)" "0x\\1," shader_bytes "${shader_hex}")
-file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_psx_frag_dxil.h" CONTENT [=[
-static const unsigned char psx_frag_dxil[] = { @shader_bytes@ };
-#define psx_frag_dxil_len (sizeof(psx_frag_dxil))
+foreach(stage IN ITEMS vert frag)
+    foreach(format IN ITEMS dxil spv)
+        set(blob "${CMAKE_CURRENT_LIST_DIR}/shaders/psx_${stage}.${format}")
+        set(symbol "psx_${stage}_${format}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${blob}")
+        file(READ "${blob}" shader_hex HEX)
+        string(REGEX REPLACE "(..)" "0x\\1," shader_bytes "${shader_hex}")
+        file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_${symbol}.h" CONTENT [=[
+_Alignas(Uint32) static const unsigned char @symbol@[] = { @shader_bytes@ };
+#define @symbol@_len (sizeof(@symbol@))
 ]=] @ONLY)
+    endforeach()
+endforeach()
 
 # Test the part of the texture or palette that continues on the left of VRAM.
 file(READ "${psyz_gpu_common}" gpu_common)
@@ -79,8 +85,47 @@ file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_sdl3_common.h"
 
 file(READ "${psyz_gpu_source}" gpu_source)
 string(REPLACE "\r\n" "\n" gpu_source "${gpu_source}")
-patch_psyz_renderer(gpu_source "#include \"shaders/psx_frag_dxil.h\""
-    "#include \"vanillabtn_psx_frag_dxil.h\"" "the pixel shader include")
+patch_psyz_renderer_section(gpu_source
+    "#if defined(_WIN32)\n#include \"shaders/psx_vert_dxil.h\""
+    "typedef struct {\n    int x, y;"
+    [=[#include "vanillabtn_psx_vert_dxil.h"
+#include "vanillabtn_psx_frag_dxil.h"
+#include "shaders/clear_vert_dxil.h"
+#include "shaders/clear_frag_dxil.h"
+#include "vanillabtn_psx_vert_spv.h"
+#include "vanillabtn_psx_frag_spv.h"
+#include "shaders/clear_vert_spv.h"
+#include "shaders/clear_frag_spv.h"
+
+static SDL_GPUShaderFormat shader_format;
+#define SHADER_BYTES(name) \
+    (shader_format == SDL_GPU_SHADERFORMAT_SPIRV ? name##_spv : name##_dxil), \
+    (shader_format == SDL_GPU_SHADERFORMAT_SPIRV ? name##_spv_len : name##_dxil_len)
+
+]=] "native D3D12 and Vulkan shaders")
+patch_psyz_renderer_section(gpu_source
+    "#if defined(_WIN32)\n        .format = SDL_GPU_SHADERFORMAT_DXIL,"
+    "        .stage = stage,"
+    [=[        .format = shader_format,
+        .entrypoint = "main",
+]=] "runtime shader format")
+patch_psyz_renderer_section(gpu_source "    device = SDL_CreateGPUDevice("
+    "    if (!device) {\n        ERRORF(\"SDL_CreateGPUDevice:"
+    [=[    if (!SDL_GetHint(SDL_HINT_GPU_DRIVER)) {
+        device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXIL, false, NULL);
+    }
+    if (!device) {
+        device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_SPIRV,
+                                     false, NULL);
+    }
+]=] "prefer D3D12 and allow Vulkan on Windows")
+patch_psyz_renderer(gpu_source
+    "    INFOF(\"SDL_GPU with driver %s\", SDL_GetGPUDeviceDriver(device));"
+    [=[    shader_format = SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV
+                        ? SDL_GPU_SHADERFORMAT_SPIRV
+                        : SDL_GPU_SHADERFORMAT_DXIL;
+    INFOF("SDL_GPU with driver %s", SDL_GetGPUDeviceDriver(device));]=]
+    "choose the shader format supported by the selected device")
 patch_psyz_renderer(gpu_source "#include \"sdl3_common.h\""
     "#include \"vanillabtn_sdl3_common.h\"" "the common header include")
 
@@ -238,6 +283,10 @@ patch_psyz_renderer_section(gpu_source "    // the shader outputs alpha 0 on B-F
 patch_psyz_renderer(gpu_source "        .blend_state = blend[mode],\n" "" "the triangle blend state")
 patch_psyz_renderer(gpu_source "psx_frag, psx_frag_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);"
     "psx_frag, psx_frag_len, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);" "background and mask inputs")
+foreach(shader IN ITEMS psx_vert psx_frag clear_vert clear_frag)
+    patch_psyz_renderer(gpu_source "${shader}, ${shader}_len,"
+        "SHADER_BYTES(${shader})," "${shader} bytecode selection")
+endforeach()
 patch_psyz_renderer(gpu_source "void Draw_Reset() { NOT_IMPLEMENTED; }"
     [=[void Draw_Reset() {
     Draw_SetMask(0, 0);

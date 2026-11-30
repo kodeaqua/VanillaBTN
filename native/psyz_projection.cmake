@@ -1,15 +1,7 @@
 # Add projection metadata to the native GPU queue and vertices.
-set(projected_vs "${CMAKE_CURRENT_LIST_DIR}/shaders/psx_vert.dxil")
 set(gte_path "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/psyz/libgte.c")
 set(queue_path "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/psyz/libgpu.c")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${projected_vs}" "${gte_path}" "${queue_path}")
-file(READ "${projected_vs}" projected_vs_bytes HEX)
-string(REGEX REPLACE "(..)" "0x\\1," projected_vs_bytes "${projected_vs_bytes}")
-file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_psx_vert_dxil.h" CONTENT [=[
-static const unsigned char psx_vert_dxil[] = { @projected_vs_bytes@ };
-#define psx_vert_dxil_len (sizeof(psx_vert_dxil))
-]=] @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${gte_path}" "${queue_path}")
 
 file(READ "${gte_path}" projection_gte)
 string(REPLACE "\r\n" "\n" projection_gte "${projection_gte}")
@@ -109,8 +101,6 @@ patch_psyz_renderer(gpu_draw "    unsigned int twin;"
 patch_psyz_renderer(gpu_draw "    v->x = s11(((short*)packet)[0]);"
     "    v->projection = (u32)(*packet >> 32);\n    v->x = s11(((short*)packet)[0]);"
     "decode projection from the copied polygon coordinate")
-patch_psyz_renderer(gpu_source "#include \"shaders/psx_vert_dxil.h\""
-    "#include \"vanillabtn_psx_vert_dxil.h\"" "projection vertex shader")
 patch_psyz_renderer(gpu_source "#include \"vanillabtn_sdl3_common.h\""
     "#include \"vanillabtn_sdl3_common.h\"\n#include \"geometry_precision.h\"" "projection declarations")
 patch_psyz_renderer(gpu_source "         .offset = offsetof(Vertex, twin)},"
