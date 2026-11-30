@@ -477,7 +477,7 @@ patch_psyz_renderer_section(gpu_source
     "${triangle_runs}" "ordered triangle runs")
 
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/sdl3_gpu.c"
-    CONTENT "#line 1 \"psyz/src/platform/sdl3_gpu.c\"\n${gpu_source}" @ONLY)
+    CONTENT "#line 1 \"psyz/src/platform/sdl3_gpu.c\"\n${gpu_source}\n#include \"psyz_sdl3_rumble.inc\"\n" @ONLY)
 
 get_target_property(psyz_sources psyz SOURCES)
 if(NOT "src/platform/sdl3_gpu.c" IN_LIST psyz_sources)

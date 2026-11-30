@@ -13,6 +13,25 @@ else()
     set_property(SOURCE "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/psyz/libgpu.c"
         TARGET_DIRECTORY psyz APPEND PROPERTY COMPILE_DEFINITIONS
         Draw_PushPrim=vanillabtn_gpu_push_prim)
+    # The pinned GL loader uses SDL's Khronos headers and the Windows OpenGL library.
+    target_include_directories(psyz PRIVATE
+        "${VANILLABTN_PSYZ_SOURCE_DIR}/external/SDL/src/video/khronos")
+    foreach(property IN ITEMS LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+        get_target_property(libraries psyz ${property})
+        list(TRANSFORM libraries REPLACE "^(-l)?sdl3_gl32$" "opengl32")
+        set_property(TARGET psyz PROPERTY ${property} "${libraries}")
+    endforeach()
+    set(psyz_gl_source "${VANILLABTN_PSYZ_SOURCE_DIR}/psyz/src/platform/sdl3_gl.c")
+    set(native_gl_source "${CMAKE_CURRENT_BINARY_DIR}/psyz_sdl3_gl.c")
+    file(CONFIGURE OUTPUT "${native_gl_source}" CONTENT [=[
+#include "@psyz_gl_source@"
+#include "psyz_sdl3_rumble.inc"
+]=] @ONLY)
+    get_target_property(psyz_sources psyz SOURCES)
+    list(REMOVE_ITEM psyz_sources "src/platform/sdl3_gl.c")
+    set_property(TARGET psyz PROPERTY SOURCES "${psyz_sources};${native_gl_source}")
+    set_property(SOURCE "${native_gl_source}" TARGET_DIRECTORY psyz APPEND PROPERTY
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}")
 endif()
 
 # Reuse the PS1 manifests for source selection while linking the game as one host executable.
@@ -48,6 +67,10 @@ set_source_files_properties("${PROJECT_SOURCE_DIR}/src/main/main.c"
 add_executable(vanillabtn_gpu_test test_gpu_primitives.c gpu_primitives.c)
 target_link_libraries(vanillabtn_gpu_test PRIVATE psyz)
 add_test(NAME vanillabtn_gpu_primitives COMMAND vanillabtn_gpu_test)
+
+add_executable(vanillabtn_pad_rumble_test test_pad_rumble.c gpu_primitives.c)
+target_link_libraries(vanillabtn_pad_rumble_test PRIVATE psyz)
+add_test(NAME vanillabtn_pad_rumble COMMAND vanillabtn_pad_rumble_test)
 
 add_executable(vanillabtn_archive_test test_archive_read.c gpu_primitives.c
     "${PROJECT_SOURCE_DIR}/src/main/cd/afile.c")
