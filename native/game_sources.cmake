@@ -79,7 +79,8 @@ target_link_libraries(vanillabtn_archive_test PRIVATE psyz)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/archive-test")
 add_test(NAME vanillabtn_archive_read COMMAND vanillabtn_archive_test
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/archive-test")
-set_tests_properties(vanillabtn_archive_read PROPERTIES TIMEOUT 10)
+set_tests_properties(vanillabtn_archive_read PROPERTIES TIMEOUT 10
+    ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
 if(PSYZ_RENDERER STREQUAL "sdl3_gpu")
     add_executable(vanillabtn_gpu_pixel_test test_gpu_pixels.c gpu_primitives.c)
