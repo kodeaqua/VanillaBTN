@@ -2038,6 +2038,29 @@ static void set_area_start(int x, int y) { draw_gp0(0xe3000000u | x | (y << 10))
 
 static void set_area_end(int x, int y) { draw_gp0(0xe4000000u | x | (y << 10)); }
 
+static int check_scaled_draw_area_switch(void) {
+    enum { SCALE = 2, NEW_LEFT_EDGE = DRAW_SIZE / 2 };
+    if (Psyz_VideoSetResolution((PsyzSize){0}) != 0 ||
+        Psyz_VideoSetInternalResolution(SCALE) != 0 ||
+        Psyz_VideoGetInternalResolution() != SCALE) {
+        fputs("Could not configure scaled VRAM\n", stderr);
+        return 1;
+    }
+    DRAWENV draw;
+    SetDefDrawEnv(&draw, 0, 0, DRAW_SIZE, DRAW_SIZE);
+    PutDrawEnv(&draw);
+    RECT tile = {TILE_ORIGIN, TILE_ORIGIN, TILE_SIZE, TILE_SIZE};
+    ClearImage(&tile, 0, 0, 0);
+    select_mask(0);
+    select_draw_mode(0, 0);
+    draw_tile(TILE_ORIGIN, TILE_ORIGIN, 0, RGB888_MAX, 0, 0);
+    set_area_start(NEW_LEFT_EDGE, 0);
+    int failures = check_texture(TILE_ORIGIN, rgb555(0, COLOR_MAX, 0), "scaled draw area change");
+    set_area_start(0, 0);
+    Psyz_VideoSetInternalResolution(1);
+    return failures;
+}
+
 static int check_line_vram_corner(void) {
     enum { X = VRAM_WIDTH - TILE_SIZE, Y = VRAM_HEIGHT - TILE_SIZE, RED = 8, ADDITIVE = 1 };
     const u16 expected[TILE_PIXELS] = {[0] = RED, [5] = RED, [6] = RED * 2, [10] = RED, [15] = RED};
@@ -2203,6 +2226,7 @@ int main(void) {
     failures += check_many_dirty_regions();
     failures += check_color_arithmetic();
     failures += check_draw_area_registers();
+    failures += check_scaled_draw_area_switch();
     failures += check_signed_draw_offsets();
     failures += check_scaled_canvas_blend();
     failures += check_signed_draw_offsets();

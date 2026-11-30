@@ -242,10 +242,59 @@ void Draw_SetMask(int bit0, int bit1) {
     }
 }]=] "packet-ordered VRAM mask flags")
 include(psyz_projection.cmake)
+patch_psyz_renderer(gpu_draw "static void Draw_EnqueueBuffer(int vertices, int indices) {"
+    [=[static int batch_min_x, batch_min_y, batch_max_x, batch_max_y;
+
+static void Draw_EnqueueBuffer(int vertices, int indices) {
+    if (n_vertices == 0) {
+        batch_min_x = batch_max_x = vertex_cur[0].x;
+        batch_min_y = batch_max_y = vertex_cur[0].y;
+    }
+    for (int i = 0; i < vertices; ++i) {
+        batch_min_x = SDL_min(batch_min_x, vertex_cur[i].x);
+        batch_min_y = SDL_min(batch_min_y, vertex_cur[i].y);
+        batch_max_x = SDL_max(batch_max_x, vertex_cur[i].x);
+        batch_max_y = SDL_max(batch_max_y, vertex_cur[i].y);
+    }]=] "track the bounds of queued geometry")
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/vanillabtn_sdl3_draw.h"
     CONTENT "#line 1 \"psyz/src/platform/sdl3_draw.h\"\n${gpu_draw}" @ONLY)
 patch_psyz_renderer(gpu_source "#include \"sdl3_draw.h\""
     "#include \"vanillabtn_sdl3_draw.h\"" "the draw header include")
+patch_psyz_renderer_section(gpu_source "static SDL_Rect PendingBatchRect(void) {"
+    "// makes VRAM up to date for readers outside of the draw path"
+    [=[static SDL_Rect PendingBatchRect(void) {
+    if (n_vertices == 0) {
+        return (SDL_Rect){0};
+    }
+    if (draw_grid_source_width != draw_grid_target_width) {
+        return scissor_rect;
+    }
+    /* Pad the integer extent for fractional vertices and the polygon center shift. */
+    enum { PIXEL_MARGIN = 1 };
+    SDL_Rect bounds = {batch_min_x + draw_offset.x - PIXEL_MARGIN,
+                       batch_min_y + draw_offset.y - PIXEL_MARGIN,
+                       batch_max_x - batch_min_x + 1 + 2 * PIXEL_MARGIN,
+                       batch_max_y - batch_min_y + 1 + 2 * PIXEL_MARGIN};
+    return SDL_GetRectIntersection(&bounds, &scissor_rect, &bounds) ? bounds : (SDL_Rect){0};
+}
+
+]=] "test framebuffer dependencies against the pending draw bounds")
+patch_psyz_renderer(gpu_source [=[static void SyncScaledVramToNative(void) {
+    if (internal_res <= 1 || !scaled_vram_render) {
+        return;
+    }
+    int x0 = CLAMP(draw_area_start.x, 0, VRAM_W);
+    int y0 = CLAMP(draw_area_start.y, 0, VRAM_H);
+    int x1 = CLAMP(draw_area_end.x + 1, 0, VRAM_W);
+    int y1 = CLAMP(draw_area_end.y + 1, 0, VRAM_H);]=]
+    [=[static void SyncScaledVramToNative(SDL_Rect area) {
+    if (internal_res <= 1 || !scaled_vram_render) {
+        return;
+    }
+    int x0 = CLAMP(area.x, 0, VRAM_W);
+    int y0 = CLAMP(area.y, 0, VRAM_H);
+    int x1 = CLAMP(area.x + area.w, 0, VRAM_W);
+    int y1 = CLAMP(area.y + area.h, 0, VRAM_H);]=] "sync the area written by the scaled batch")
 patch_psyz_renderer(gpu_source "static SDL_GPUGraphicsPipeline* pipe_tri[BLEND_COUNT];"
     [=[static SDL_GPUGraphicsPipeline* pipe_tri;
 static SDL_GPUTexture* blend_background;
@@ -531,6 +580,21 @@ patch_psyz_renderer_section(gpu_source
     "    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, NULL);\n    const float grid_scale_x"
     "    if (fb_index >= 0) {\n        InvalidateCanvas(&layout, fb_index, scissor_rect);"
     "${triangle_runs}" "ordered triangle runs")
+patch_psyz_renderer(gpu_source [=[    if (fb_index >= 0) {
+        InvalidateCanvas(&layout, fb_index, scissor_rect);
+    } else {
+        if (internal_res <= 1) {
+            MarkVramDirty(scissor_rect);
+        }
+        SyncScaledVramToNative();
+    }]=] [=[    const SDL_Rect written = PendingBatchRect();
+    if (fb_index >= 0) {
+        InvalidateCanvas(&layout, fb_index, written);
+    } else if (internal_res <= 1) {
+        MarkVramDirty(written);
+    } else {
+        SyncScaledVramToNative(written);
+    }]=] "dirty only the pixels the batch could write")
 
 file(CONFIGURE OUTPUT "${psyz_gpu_build}/sdl3_gpu.c"
     CONTENT "#line 1 \"psyz/src/platform/sdl3_gpu.c\"\n${gpu_source}\n#include \"psyz_sdl3_rumble.inc\"\n" @ONLY)

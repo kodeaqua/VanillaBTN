@@ -636,6 +636,9 @@ Use repeated area transitions for the following measurements.
 
   - The exit recorded 645 RGBA texture uploads totaling 807,656 bytes. Bypassing
     identical draw offsets and areas produced the same draw and flush counts.
+  - Texture dependencies and VRAM sync use the queued geometry bounds on the
+    unit draw grid. A 2× pixel test checks that changing the draw area preserves
+    the previous batch's pixels in native VRAM.
 - [ ] **CPU thread ownership.** If profiling identifies costly decode work, measure
   queue latency as well as decode time. Load another area before a job completes;
   the late result must never install data in the new scene or stall the audio callback.
