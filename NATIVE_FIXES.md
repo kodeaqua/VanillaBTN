@@ -284,6 +284,9 @@ The [scene view](src/overlay/11_GF_FARM/world/scene_view.c) submits the terrain 
   draw band. No GTE rejection had the divide-overflow flag on this route.
 - A second replay found zero draw-band rejections that straddled the band and
   had a bounding box within the GPU triangle size limits overlapping display height.
+- A Debug probe bypassed model-part frustum culling for farm replay ticks 1–60.
+  It submitted 1,153 additional primitives across 18 frames. All 60 full
+  RGB555 frame hashes matched with culling enabled. Local probe: `build/native/frustum-audit`.
 - After the depth-cue fix, both configurations passed all seven native checks.
   The D3D12 farm replay matched the ten baseline ticks through 1848 with no
   sanitizer reports.
