@@ -527,6 +527,12 @@ Use repeated area transitions for the following measurements.
   - Eleven palette samples over 44 ticks in area 60 matched before and after
     batching. Forward rows and separate rectangles matched in the synthetic fade
     probe. The PS1 matching build passed all 17 files.
+  - The area 60 route spent 0.018 ms and 1.906 ms waiting on its two gameplay
+    palette reads. The farmhouse and status-menu replays only issued probe
+    readbacks. The largest of those probe waits was 1.433 ms.
+  - Over 128 reversed palette pairs, median time was 11.63 ms with packed rows
+    and 11.87 ms with 256-byte-aligned rows. The difference fell within the
+    run-to-run spread across six runs per mode.
 - [x] **Batch boundaries.** Count draw calls, texture switches, and flush reasons in
   the same scene. Group compatible submissions only where overlap, masking, and
   render-to-texture dependencies permit the original result.
