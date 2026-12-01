@@ -23,6 +23,9 @@ enum { MAIN_DISPLAY_WIDTH = 320, MAIN_DISPLAY_HEIGHT = 240 };
 /* Entries in each frame's main ordering table. */
 #define FRAME_OT_DEPTH 2048
 #define FRAME_PRIM_SIZE 0x17700
+#ifdef __psyz
+#define NATIVE_FRAME_PRIM_SIZE (FRAME_PRIM_SIZE * (sizeof(OT_TYPE) / sizeof(u32)))
+#endif
 /* Offsets within the region at region_base of a frame's main OT and its primitive buffer. */
 #define REGION_OT 0x290
 #define REGION_PRIM 0x4290
@@ -51,7 +54,7 @@ typedef struct FrameState {
     u8 *primStart;      /* this frame's primitive buffer */
     u32 workSize;       /* bytes of the GS work area */
     u8 *workBase;       /* the GS work area (gs_work_alloc allocates from it) */
-    u8 *primBuffer;     /* == primStart */
+    u8 *primBuffer;     /* Legacy staging window, shared with primStart on PS1. */
 } FrameState;
 
 /* The top-level scenes. A scene is requested by number, from the debug menu's rows too.

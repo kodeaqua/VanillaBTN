@@ -806,8 +806,8 @@ static void main_init_frame_records(void) {
 #else
         frame_records[i].workSize = FRAME_WORK_BYTES;
         frame_records[i].workBase = base + REGION_WORK + i * FRAME_WORK_BYTES;
-#endif
         frame_records[i].primBuffer = base + REGION_PRIM + i * FRAME_PRIM_SIZE;
+#endif
     }
     frame_buffers_layout();
 }
@@ -884,8 +884,8 @@ static void main_init_frame_records_wide(void) {
 #else
         frame_records[i].workSize = FRAME_WIDE_WORK_BYTES;
         frame_records[i].workBase = base + REGION_WORK + i * FRAME_WIDE_WORK_BYTES;
-#endif
         frame_records[i].primBuffer = base + REGION_PRIM + i * FRAME_PRIM_SIZE;
+#endif
     }
 #ifdef __psyz
     frame_buffers_layout();
@@ -907,10 +907,24 @@ static void main_init_frame_records_wide(void) {
 #endif
 }
 
-/* Save the high overlay region into a frame's primitive buffer (enabled == 0), or restore it from
- * there. The size is 0x10000 bytes of record 1 when frame_count is 0, else the current frame's
- * primSize * 2 bytes of record 0. */
+/* Save or restore the high overlay region around save/load and swind.
+ * The PS1 build reuses primitive storage for both backup sizes. */
 static void main_copy_prim_buffer(s32 enabled, s32 frame_count) {
+#ifdef __psyz
+    enum { SWIND_BACKUP_BYTES = 0x10000 };
+    static u8 overlay_backup[2 * FRAME_PRIM_SIZE];
+    const s32 saved_frame_count = enabled ? prim_copy_frame_count : frame_count;
+    const size_t size = saved_frame_count == 0 ? SWIND_BACKUP_BYTES : sizeof(overlay_backup);
+    u8 *const region = overlay_region_table[OVERLAY_HIGH];
+    if (enabled == 0) {
+        memcpy(overlay_backup, region, size);
+        prim_copy_pending = 1;
+        prim_copy_frame_count = frame_count;
+    } else {
+        memcpy(region, overlay_backup, size);
+        prim_copy_pending = 0;
+    }
+#else
     s32 frame;
     s32 size;
     if (enabled == 0) {
@@ -937,4 +951,5 @@ static void main_copy_prim_buffer(s32 enabled, s32 frame_count) {
     memcpy(overlay_region_table[OVERLAY_HIGH],
                   frame_records[frame].primBuffer, size);
     prim_copy_pending = 0;
+#endif
 }
