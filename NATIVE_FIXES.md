@@ -652,6 +652,9 @@ Use repeated area transitions for the following measurements.
   recorded area under sanitizers and repeat entry/exit until warm memory stabilizes. If
   a PS1-era workspace cap causes a drop or stall, grow the native allocation before
   issuing references into it and check their lifetime through frame completion.
+  - Native packets have a separate buffer per frame sized for the wider OT tags.
+    Archive staging and overlay backup each retain their own storage. A fixture
+    reads sectors into the staging window while a linked draw packet stays intact.
 - [ ] **Pointer width and persistence.** Pair host allocation changes with a diary
   save, process restart, reload, and slot exchange. Verify the PS1-format payload size
   and restored fields. Exercise allocation failure with disposable saves.

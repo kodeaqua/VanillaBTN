@@ -3,6 +3,7 @@
 #ifdef __psyz
 #include <stdint.h>
 #include "event_decode.h"
+#include "overlay_regions.h"
 #endif
 #include <string.h>
 #include <sys/types.h>
@@ -1053,7 +1054,11 @@ static s32 event_load_archive_pair(void)
     }
     DrawSync(0);
     ClearOTagR(current_frame->ot, FRAME_OT_DEPTH);
+#ifdef __psyz
+    buffer = frame_records[0].primBuffer;
+#else
     buffer = frame_records[0].primStart;
+#endif
     afile_read_range(0x1D, 0x1E, buffer, buffer);
     event_map_upload(buffer);
     return 0;
@@ -1106,8 +1111,8 @@ s32 event_current_script_id(void)
 /* Start the current event script (args[0] of the request). Unless args[2] is 1, its done
  * flag is set first. A cached script is expanded from the cache. Otherwise it is read from
  * archive file EVENT_SCRIPT_AFILE: in the background when it fits (finished by
- * event_script_load_wait; not for the god map or a load screen), or else now, into a
- * frame buffer's work area. */
+ * event_script_load_wait; not for the god map or a load screen), or else now, into
+ * the legacy frame staging area. */
 static s32 event_script_start(void)
 {
     u8 *data; /* the cached script, then the read buffer */
@@ -1141,6 +1146,14 @@ static s32 event_script_start(void)
     id = game_state.request->args[0];
     start = event_script_offsets[id];
     size = event_script_offsets[id + 1] - start;
+#ifdef __psyz
+    /* CdRead writes the whole first and last sectors to the staging buffer. */
+    enum { EVENT_READ_PADDING = 2 * DISC_SECTOR_MASK };
+    if (size <= 0 || size > FRAME_REGION_BYTES - REGION_PRIM - EVENT_READ_PADDING) {
+        return 1;
+    }
+    const s32 read_size = size + EVENT_READ_PADDING;
+#endif
     load = 1;
     event_sources_reset();
     event_enter();
@@ -1159,7 +1172,11 @@ static s32 event_script_start(void)
     background = 0;
     if (load)
     {
+#ifdef __psyz
+        if (read_size < main_region_free_bytes() && farm_area.mode.eventMode != FARM_MODE_LOAD_SCREEN)
+#else
         if (size < main_region_free_bytes() && farm_area.mode.eventMode != FARM_MODE_LOAD_SCREEN)
+#endif
         {
             background = (id != ITEM_GOD_MAP);
         }
@@ -1171,6 +1188,9 @@ static s32 event_script_start(void)
         }
         DrawSync(0);
         fb = frame_records;
+#ifdef __psyz
+        data = fb[read_size <= FRAME_PRIM_SIZE && current_frame == fb].primBuffer;
+#else
         if (fb->primSize < size)
         {
             ClearOTagR(current_frame->ot, FRAME_OT_DEPTH);
@@ -1188,6 +1208,7 @@ static s32 event_script_start(void)
         {
             data = fb->primStart;
         }
+#endif
         afile_read_bytes(EVENT_SCRIPT_AFILE, start, size, data, 0, 1);
         while ((result = afile_read_bytes(EVENT_SCRIPT_AFILE, start, size, data, 0, 0)) == 0)
         {

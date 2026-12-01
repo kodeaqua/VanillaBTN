@@ -134,7 +134,7 @@ function(vanillabtn_attach_model_projection)
     file(READ "${model_path}" model_source)
     patch_psyz_renderer(model_source
         "#define LINK_MODEL_PRIM(ot, p, type, words) (setlen(p, words), addPrim(ot, p))"
-        [=[_Static_assert(VANILLABTN_PROJECTION_RECORDS >= 2 * FRAME_PRIM_SIZE / sizeof(POLY_F3),
+        [=[_Static_assert(VANILLABTN_PROJECTION_RECORDS >= 2 * NATIVE_FRAME_PRIM_SIZE / sizeof(POLY_F3),
                "keep both native frames' model records");
 #define LINK_MODEL_PRIM(ot, p, type, words) \
     (setlen(p, words), vanillabtn_tag_projected_model((OT_TYPE *)(p)), addPrim(ot, p))]=]

@@ -81,7 +81,8 @@ target_link_libraries(vanillabtn_pad_rumble_test PRIVATE psyz)
 add_test(NAME vanillabtn_pad_rumble COMMAND vanillabtn_pad_rumble_test)
 
 add_executable(vanillabtn_archive_test test_archive_read.c gpu_primitives.c
-    "${PROJECT_SOURCE_DIR}/src/main/cd/afile.c")
+    "${PROJECT_SOURCE_DIR}/src/main/cd/afile.c"
+    "${PROJECT_SOURCE_DIR}/src/main/graphics/frame_buffers.c")
 target_include_directories(vanillabtn_archive_test PRIVATE ${VANILLABTN_INCLUDE_DIRS})
 target_link_libraries(vanillabtn_archive_test PRIVATE psyz)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/archive-test")

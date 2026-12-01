@@ -11,9 +11,16 @@
 #include "afile.h"
 #include "cd_audio.h"
 #include "farm_state.h"
+#include "frame_buffers.h"
+#include "main.h"
+#include "overlay_regions.h"
 #include "seq_player.h"
 
 FarmState game_state;
+FrameState frame_records[2];
+FrameState *current_frame = &frame_records[0];
+static _Alignas(OT_TYPE) u8 frame_region[FRAME_REGION_BYTES];
+u8 *region_base = frame_region;
 
 void cd_audio_stop(void) {}
 
@@ -176,6 +183,13 @@ int main(int argc, char **argv) {
     assert(fclose(cue) == 0);
     assert(Psyz_CdSetDiskPath(cue_path) == 0);
 
+    ResetGraph(0);
+    frame_buffers_layout();
+    assert(current_frame->primSize == NATIVE_FRAME_PRIM_SIZE);
+    POLY_F3 *triangle = ot_insert_prim(0, sizeof(*triangle));
+    SetPolyF3(triangle);
+    setRGB0(triangle, 0x12, 0x34, 0x56);
+    buffer = STAGING_BUFFER;
     assert(afile_read_bytes(0, OLD_SECTOR * DISC_SECTOR_SIZE, OLD_SIZE, buffer, 1, 1) == NULL);
     assert(buffer[0] == OLD_SECTOR);
     assert(afile_read_bytes(0, NEW_SECTOR * DISC_SECTOR_SIZE, NEW_SIZE, buffer, 1, 1) == NULL);
@@ -186,6 +200,8 @@ int main(int argc, char **argv) {
     }
     assert(loaded == buffer);
     assert(buffer[0] == NEW_SECTOR && buffer[NEW_SIZE - 1] == NEW_SECTOR + 1);
+    assert(nextPrim(&current_frame->ot[0]) == triangle);
+    assert(triangle->r0 == 0x12 && triangle->g0 == 0x34 && triangle->b0 == 0x56);
 
     assert(afile_read_bytes(0, OLD_SECTOR * DISC_SECTOR_SIZE, OLD_SIZE, buffer, 1, 1) == NULL);
     assert(afile_read_bytes(0, OLD_SECTOR * DISC_SECTOR_SIZE, OLD_SIZE, other_buffer, 1, 0) == NULL);

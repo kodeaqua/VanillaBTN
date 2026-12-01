@@ -376,11 +376,15 @@ void farm_load_framebuffer_header(void) {
     DrawSync(0);
     current = current_frame;
     frames = frame_records;
+#ifdef __psyz
+    buffer = frames[current == frames].primBuffer;
+#else
     if (current == frames) {
         buffer = frames[1].primStart;
     } else {
         buffer = frames->primStart;
     }
+#endif
     afile_read_sectors(0, 0x7F000, 0x4800, 0, buffer);
     *(FarmBlockHeader *)farm_area.mode.resourceBuffer = *(FarmBlockHeader *)buffer;
     texture_pack_load(buffer + 0x770);
