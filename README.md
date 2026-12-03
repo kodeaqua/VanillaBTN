@@ -5,8 +5,11 @@ A matching decompilation of *Harvest Moon: Back to Nature* (PlayStation, USA,
 your own copy of the disc, the whole disc image.
 
 **Windows x64 bring-up is complete.** VanillaBTN builds locally in Debug and Release
-and runs with a user-provided USA disc. Public distribution is deferred.
-[Build and run the game locally](#build-and-run-the-game-locally) · [Bring-up results](ROADMAP.md#local-bring-up-results)
+and runs with a user-provided USA disc. Current work fixes behavioral differences from
+the PS1 release across the whole game. Public distribution is deferred.
+[Build and run the game locally](#build-and-run-the-game-locally) · [Native parity roadmap](ROADMAP.md)
+
+See [native compatibility fixes](NATIVE_FIXES.md) for the fixes carried forward and parity checks.
 
 ## Building
 

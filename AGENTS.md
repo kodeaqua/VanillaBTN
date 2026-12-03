@@ -19,6 +19,10 @@ import this file. If a rule is unclear or conflicts with a task, stop and ask.
 - **Whole game, not one screen:** fix causes in shared code. No per-scene hacks.
   Use `ROADMAP.md` for implementation status and run targeted checks for each change.
   Extend long-play verification alongside development.
+- **Native PS1 parity:** fix reproducible differences against the USA release across
+  graphics, audio, input, timing, gameplay, assets, and saves. Do not add features or
+  presentation enhancements such as widescreen. Research only enough to establish the
+  cause and expected behavior; one confirmed bug and one focused check per change.
 
 ## 2. Code
 
