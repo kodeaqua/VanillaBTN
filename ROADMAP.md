@@ -18,8 +18,8 @@ differs from the original game across all subsystems.
    `fix/native-renderer-parity` are cherry-picked onto this branch. The source fixes and
    their targeted probes are summarized in `NATIVE_FIXES.md`.
 2. **Validate the imported baseline.** Native Debug and Release builds pass, with 9/9
-   CTest checks in each. The PS1 matching build confirms all 14 code binaries match;
-   full disc-output and gameplay route comparisons remain pending.
+   CTest checks in each. The PS1 matching build confirms all 17 outputs match the
+   supplied reference disc; direct gameplay route comparisons remain pending.
 3. **Fix remaining PS1 differences.** Reproduce one mismatch, record expected and observed
    behavior, change its shared owner, and add or extend one focused check.
 4. **Expand route coverage with each fix.** Include graphics, sound, controllers, scene
@@ -31,8 +31,7 @@ differs from the original game across all subsystems.
   affected gameplay route with a verified USA image.
 - Changes under `src/`, `cmake/`, `tools/`, `sdk/`, or `disc/`: run
   `tools/docker_build.sh`; expect 14 code binaries, or all 17 outputs with a disc.
-- Current result: all 14 code binaries match. The 17-output check needs a disc and was
-  not run here.
+- Current result: all 17 outputs match with the supplied reference disc.
 - The PS1 check was not available during this update because Docker Desktop and its
   engine were not installed or running in the local environment.
 - For every fix, record its reproducer, expected result, passing check, and routes not run.

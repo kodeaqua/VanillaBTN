@@ -8,7 +8,8 @@ difference from the USA PS1 build is observed.
 
 The `fix` and `test` commits from `fix/native-renderer-parity` are on this branch.
 Native Debug and Release builds pass, with 9/9 CTest checks in each. The PS1 matching
-build confirms all 14 code binaries match; direct gameplay comparisons remain pending.
+build confirms all 17 outputs match the supplied reference disc; direct gameplay
+comparisons remain pending.
 
 | Area | Fixes carried forward |
 |---|---|
